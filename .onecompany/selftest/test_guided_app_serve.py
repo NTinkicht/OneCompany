@@ -1,0 +1,117 @@
+"""#647: guided-app --serve is a read-only, loopback-only server."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import guided_app  # noqa: E402
+
+JOURNEY = {"schema": "onecompany.first-run-journey.v1", "read_only": True,
+           "approval": "NOT_GRANTED", "stage": "NEEDS_PRODUCT_BRIEF"}
+
+
+def _tree(path: Path) -> dict:
+    return {str(p): p.read_bytes() for p in sorted(path.rglob("*")) if p.is_file()}
+
+
+class GuidedAppServeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.journey = self.tmp / "journey.json"
+        self.journey.write_text(json.dumps(JOURNEY), encoding="utf-8")
+
+    def _serve(self, host="127.0.0.1"):
+        server = guided_app.make_server(host, 0, journey=str(self.journey))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    def _req(self, port, method="GET", path="/", host="127.0.0.1"):
+        conn = http.client.HTTPConnection(host, port, timeout=10)
+        try:
+            conn.request(method, path, body=b"x=1" if method in ("POST", "PUT", "PATCH", "DELETE") else None)
+            resp = conn.getresponse()
+            return resp.status, {k.lower(): v for k, v in resp.getheaders()}, resp.read().decode("utf-8")
+        finally:
+            conn.close()
+
+    def test_non_loopback_hosts_refused(self):
+        for host in ("0.0.0.0", "::", "192.168.1.5", "example.com", "", "10.0.0.1"):
+            with self.subTest(host=host), self.assertRaises(ValueError) as ctx:
+                guided_app.make_server(host, 0)
+            self.assertIn("serve:", str(ctx.exception))
+
+    def test_cli_refuses_non_loopback(self):
+        self.assertEqual(guided_app.main(["--serve", "--host", "0.0.0.0", "--port", "0"]), 2)
+
+    def test_loopback_binds_and_serves(self):
+        port = self._serve()
+        status, _, body = self._req(port)
+        self.assertEqual(status, 200)
+        self.assertIn("OneCompany guided setup", body)
+        self.assertEqual(self._req(port, path="/healthz")[0], 200)
+
+    def test_ipv6_loopback_binds_and_serves(self):
+        try:
+            port = self._serve("::1")
+        except OSError:
+            self.skipTest("IPv6 loopback unavailable")
+        self.assertEqual(self._req(port, host="::1")[0], 200)
+
+    def test_write_methods_refused_and_tree_unchanged(self):
+        port = self._serve()
+        before = _tree(self.tmp)
+        for method in ("POST", "PUT", "DELETE", "PATCH"):
+            with self.subTest(method=method):
+                status, headers, _ = self._req(method=method, port=port)
+                self.assertEqual(status, 405)
+                self.assertEqual(headers.get("allow"), "GET")
+        self.assertEqual(self._req(port, path="/nope")[0], 404)
+        self.assertEqual(_tree(self.tmp), before)
+
+    def test_page_tracks_journey_changes_and_never_says_complete(self):
+        port = self._serve()
+        self.assertIn('data-state="ready"', self._req(port)[2])
+        self.journey.write_text(json.dumps({**JOURNEY, "stage": "BLOCKED"}), encoding="utf-8")
+        body = self._req(port)[2]
+        self.assertIn('id="discovery"', body)
+        self.assertIn('data-state="error"', body)
+
+    def test_bad_input_renders_unavailable_never_ready(self):
+        port = self._serve()
+        for text in ('{"schema": "x", "schema": "y"}', "not json", "x" * (guided_app.MAX_JOURNEY_BYTES + 1)):
+            with self.subTest(text=text[:20]):
+                self.journey.write_text(text, encoding="utf-8")
+                body = self._req(port)[2]
+                self.assertNotIn('data-state="ready"', body)
+                self.assertNotIn('data-state="empty"', body)
+                self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
+        self.journey.unlink()
+        self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
+
+    def test_security_headers_on_every_response(self):
+        port = self._serve()
+        for method, path in (("GET", "/"), ("GET", "/healthz"), ("GET", "/x"), ("POST", "/")):
+            with self.subTest(method=method, path=path):
+                headers = self._req(port, method, path)[1]
+                self.assertEqual(headers["content-security-policy"], "default-src 'none'; style-src 'unsafe-inline'")
+                self.assertEqual(headers["x-content-type-options"], "nosniff")
+                self.assertEqual(headers["cache-control"], "no-store")
+
+
+if __name__ == "__main__":
+    unittest.main()

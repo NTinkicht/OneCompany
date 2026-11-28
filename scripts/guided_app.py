@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 import html
+import http.server
+import ipaddress
 import json
 import os
 import re
+import socket
 import stat
 import sys
 from pathlib import Path
@@ -191,6 +194,84 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         f'<header><h1>OneCompany guided setup</h1><nav aria-label="Steps"><ul>{nav}</ul></nav></header>'
         f'<main id="main">{"".join(sections)}</main></body></html>\n')
 
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Cache-Control", "no-store"),
+    ("Connection", "close"),
+)
+
+
+def loopback_host(host: str) -> str:
+    """Return a literal loopback address or refuse; names are never resolved."""
+    candidate = "127.0.0.1" if host == "localhost" else host
+    try:
+        address = ipaddress.ip_address(candidate)
+    except ValueError:
+        raise ValueError("serve: host must be a literal loopback address (127.0.0.1 or ::1)") from None
+    if not address.is_loopback:
+        raise ValueError("serve: refusing a non-loopback host (loopback only)")
+    return str(address)
+
+
+def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False) -> str:
+    """Render from inputs freshly read now; any unreadable input marks every screen as error."""
+    try:
+        statuses = json.loads(Path(status).read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys) if status else {}
+        if journey:
+            statuses = read_journey(Path(journey))
+        if mission_truth:
+            statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(mission_truth), "mission-truth"))}
+        if not isinstance(statuses, dict):
+            raise ValueError("status file must be a JSON object")
+        return render(statuses, rtl=rtl)
+    except (OSError, ValueError):
+        return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl)
+
+
+def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,
+                mission_truth: str | None = None, rtl: bool = False) -> http.server.HTTPServer:
+    """Read-only server bound to loopback: GET / and /healthz only; no request body is ever read."""
+    bind = loopback_host(host)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        server_version = "OneCompanyGuidedApp"
+
+        def _send(self, code: int, body: str, ctype: str = "text/plain; charset=utf-8", allow: bool = False) -> None:
+            data = body.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            for name, value in SECURITY_HEADERS:
+                self.send_header(name, value)
+            if allow:
+                self.send_header("Allow", "GET")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def do_GET(self) -> None:  # noqa: N802
+            path = self.path.split("?", 1)[0]
+            if path == "/":
+                self._send(200, build_page(status, journey, mission_truth, rtl), "text/html; charset=utf-8")
+            elif path == "/healthz":
+                self._send(200, "ok\n")
+            else:
+                self._send(404, "not found\n")
+
+        def _refuse(self) -> None:
+            self._send(405, "method not allowed\n", allow=True)
+
+        do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _refuse  # noqa: N815
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    class Server(http.server.ThreadingHTTPServer):
+        address_family = socket.AF_INET6 if ":" in bind else socket.AF_INET
+
+    return Server((bind, port), Handler)
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render the static guided application.")
@@ -199,8 +280,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mission-truth", help="saved output of scripts/mission_truth.py to derive Mission Control status from")
     parser.add_argument("--out", help="write HTML to this file instead of stdout")
     parser.add_argument("--rtl", action="store_true")
+    parser.add_argument("--serve", action="store_true", help="serve read-only on a loopback address instead of rendering once")
+    parser.add_argument("--host", default="127.0.0.1", help="loopback address for --serve (default 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="port for --serve (default 8765)")
     args = parser.parse_args(argv)
     try:
+        if args.serve:
+            if args.out:
+                raise ValueError("--serve is read-only and cannot be combined with --out")
+            if not 0 <= args.port <= 65535:
+                raise ValueError("serve: port out of range")
+            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl)
+            print(f"guided-app: serving read-only on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.server_close()
+            return 0
         if args.status and (args.journey or args.mission_truth):
             raise ValueError("use either --status or --journey/--mission-truth, not both")
         statuses = json.loads(Path(args.status).read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys) if args.status else {}

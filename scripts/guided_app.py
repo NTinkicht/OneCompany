@@ -67,6 +67,14 @@ def statuses_from_journey(data: object) -> dict[str, str]:
     return dict(JOURNEY_STATUSES[stage])
 
 
+def _reject_duplicate_keys(pairs):
+    """json keeps the last repeated key, which could hide a screen state or token; refuse it."""
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key in JSON input")
+    return dict(pairs)
+
+
 def read_json_file(path: Path, label: str) -> object:
     """Read one bounded regular JSON file; never follow a symlink or block on a FIFO/device."""
     if not hasattr(os, "O_NOFOLLOW"):
@@ -88,9 +96,9 @@ def read_json_file(path: Path, label: str) -> object:
     if len(raw) > MAX_JOURNEY_BYTES:
         raise ValueError(f"{label}: file too large")
     try:
-        return json.loads(raw.decode("utf-8"))
-    except (UnicodeError, json.JSONDecodeError):
-        raise ValueError(f"{label}: not valid JSON") from None
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
+    except (UnicodeError, ValueError):
+        raise ValueError(f"{label}: not valid JSON (or duplicate key)") from None
 
 
 def read_journey(path: Path) -> dict[str, str]:
@@ -145,7 +153,7 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
     for key, value in statuses.items():
         if key not in {s[0] for s in SCREENS} or value not in STATES:
             raise ValueError(f"unknown screen or state: {key!r}={value!r}")
-    data = tokens if tokens is not None else json.loads(TOKENS.read_text(encoding="utf-8"))
+    data = tokens if tokens is not None else json.loads(TOKENS.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
     target = data.get("min_target_px") if isinstance(data, dict) else None
     if isinstance(target, bool) or not isinstance(target, int) or target < 24:
         raise ValueError("design tokens: min_target_px must be an integer >= 24")
@@ -195,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.status and (args.journey or args.mission_truth):
             raise ValueError("use either --status or --journey/--mission-truth, not both")
-        statuses = json.loads(Path(args.status).read_text(encoding="utf-8")) if args.status else {}
+        statuses = json.loads(Path(args.status).read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys) if args.status else {}
         if args.journey:
             statuses = read_journey(Path(args.journey))
         if args.mission_truth:

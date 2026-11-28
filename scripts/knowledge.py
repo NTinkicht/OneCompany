@@ -76,6 +76,14 @@ class KnowledgeError(ValueError):
     """Raised when knowledge violates the advisory learning contract."""
 
 
+def _reject_duplicate_keys(pairs):
+    """json keeps the last repeated key, which could shadow forged provenance or status; refuse it."""
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key in JSON input")
+    return dict(pairs)
+
+
 def _read_json(path: Path) -> Any:
     """Read one regular JSON file without following a final-component symlink."""
     nofollow = getattr(os, "O_NOFOLLOW", 0)
@@ -91,8 +99,8 @@ def _read_json(path: Path) -> Any:
             raise KnowledgeError(f"knowledge JSON must be a regular file: {path}")
         with os.fdopen(fd, "r", encoding="utf-8") as handle:
             fd = -1
-            return json.load(handle)
-    except (OSError, json.JSONDecodeError) as exc:
+            return json.load(handle, object_pairs_hook=_reject_duplicate_keys)
+    except (OSError, ValueError) as exc:
         raise KnowledgeError(f"cannot read knowledge JSON {path}: {exc}") from exc
     finally:
         if fd >= 0:

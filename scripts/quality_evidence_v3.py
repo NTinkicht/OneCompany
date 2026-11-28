@@ -44,6 +44,14 @@ V2 = _load_v2()
 V2.EXCLUDED_SOURCE_NAMES.add("quality_evidence_v3.py")
 
 
+def _reject_duplicate_keys(pairs):
+    """json keeps the last repeated key, which could shadow a measured field in the worker payload; refuse it."""
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key in JSON input")
+    return dict(pairs)
+
+
 def _coverage_worker(root: Path) -> dict[str, Any]:
     """Run candidate tests with bounded low-overhead line/branch monitoring."""
     monitoring = getattr(sys, "monitoring", None)
@@ -218,8 +226,8 @@ def _coverage_measurement(root: Path) -> tuple[dict[str, float], dict[str, Any]]
             f"stderr={child.stderr[-1000:]}"
         )
     try:
-        raw = json.loads(protocol_line[len(V2.WORKER_MARKER) :])
-    except json.JSONDecodeError as exc:
+        raw = json.loads(protocol_line[len(V2.WORKER_MARKER) :], object_pairs_hook=_reject_duplicate_keys)
+    except ValueError as exc:
         raise RuntimeError(f"coverage worker protocol was invalid JSON: {exc}") from exc
     if not isinstance(raw, dict):
         raise RuntimeError("coverage worker protocol must be an object")

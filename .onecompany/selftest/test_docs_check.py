@@ -128,6 +128,39 @@ class DocsCheckTests(unittest.TestCase):
         out = json.loads(self.run_cli("--json").stdout)
         self.assertEqual(out["undocumented_dependency_manifests"], ["package.json", "pyproject.toml"])
 
+    def test_unknown_command_fails_and_registered_control_passes(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        (self.tmp / "docs" / "FAQ.md").write_text("run `python onecompany.py nosuch` first\n")
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["unknown_commands"], ["docs/FAQ.md -> nosuch"])
+        self.assertIn("UNKNOWN_COMMAND docs/FAQ.md -> nosuch", self.run_cli().stdout)
+        (self.tmp / "docs" / "FAQ.md").write_text("run `python onecompany.py alpha` first\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+
+    def test_unknown_command_matching_is_exact_and_ignores_placeholders_and_flags(self):
+        (self.tmp / "docs" / "FAQ.md").write_text(
+            "`onecompany.py <command> --help` and `onecompany.py --help` and `onecompany.py beta-check-extra`\n")
+        out = json.loads(self.run_cli("--json").stdout)
+        self.assertEqual(out["unknown_commands"], ["docs/FAQ.md -> beta-check-extra"])
+
+    def test_unknown_command_with_invalid_suffix_is_not_truncated_to_registered_prefix(self):
+        (self.tmp / "docs" / "FAQ.md").write_text(
+            "`onecompany.py alpha_all` `onecompany.py alpha.py` `onecompany.py beta-check-` and `onecompany.py alpha`.\n")
+        out = json.loads(self.run_cli("--json").stdout)
+        self.assertEqual(out["unknown_commands"], ["docs/FAQ.md -> alpha.py", "docs/FAQ.md -> alpha_all", "docs/FAQ.md -> beta-check-"])
+
+    def test_registered_command_followed_by_sentence_punctuation_passes(self):
+        (self.tmp / "docs" / "FAQ.md").write_text("Run onecompany.py alpha. Then onecompany.py beta-check, or (onecompany.py alpha): done\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+
+    def test_unknown_command_in_nested_page_is_reported_once_per_page(self):
+        nested = self.tmp / "docs" / "engineering"
+        nested.mkdir()
+        (nested / "X.md").write_text("onecompany.py gone and again onecompany.py gone\n")
+        out = json.loads(self.run_cli("--json").stdout)
+        self.assertEqual(out["unknown_commands"], ["docs/engineering/X.md -> gone"])
+
     def test_unverifiable_inputs_exit_2(self):
         (self.tmp / "onecompany.py").write_text("print('no registry')\n")
         self.assertEqual(self.run_cli().returncode, 2)

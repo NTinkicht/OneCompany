@@ -23,9 +23,11 @@ never approves anything, never qualifies an actor and never deploys.
 | `--brief-status` | `python onecompany.py brief-status <brief>` | Brief |
 | `--team` | `python onecompany.py team --declare <actors> --json` | Team |
 | `--ac-coverage` | `python onecompany.py ac-coverage --json` | Quality |
-| `--preview-evidence` | `python scripts/local_preview_evidence.py` | Preview |
-| `--mission-truth` | `python scripts/mission_truth.py` | Mission Control |
+| `--preview-evidence` | `python scripts/local_preview_evidence.py --revision <git-sha> --url <running-preview-url>` | Preview |
+| `--mission-truth` | `python scripts/mission_truth.py --cache <cache-file> --live <live-observation-file>` | Mission Control |
 | `--status` | a hand-written JSON map of screen to `ready`, `empty`, `error` or `slow` | any |
+
+`<git-sha>` is the exact revision being previewed and `<running-preview-url>` is the localhost URL it is served on. `<cache-file>` and `<live-observation-file>` are the saved mission cache and live observation files that `mission_truth.py` requires.
 
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`

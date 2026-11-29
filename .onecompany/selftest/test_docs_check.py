@@ -161,6 +161,44 @@ class DocsCheckTests(unittest.TestCase):
         out = json.loads(self.run_cli("--json").stdout)
         self.assertEqual(out["unknown_commands"], ["docs/engineering/X.md -> gone"])
 
+    def _version(self, version, changelog):
+        (self.tmp / "VERSION").write_text(version)
+        if changelog is not None:
+            (self.tmp / "CHANGELOG.md").write_text(changelog)
+
+    def test_version_without_changelog_heading_fails_and_matching_heading_passes(self):
+        self._version("0.3.0\n", "# Changelog\n\n## 0.3.0 \u2014 2026-09-13\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self._version("0.4.0\n", "# Changelog\n\n## 0.3.0 \u2014 2026-09-13\n")
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["version_mismatches"], ["CHANGELOG.md has no '## 0.4.0' heading"])
+        self.assertIn("VERSION_MISMATCH CHANGELOG.md has no '## 0.4.0' heading", self.run_cli().stdout)
+
+    def test_version_heading_must_be_exact_not_a_prefix(self):
+        for heading in ("## 0.3.01", "## 0.3.0-rc1", "## 0.3.0.1", "### 0.3.0", "see ## 0.3.0"):
+            self._version("0.3.0", f"# Changelog\n\n{heading}\n")
+            self.assertEqual(self.run_cli().returncode, 1, heading)
+        self._version("0.3.0", "# Changelog\n\n## 0.3.0\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+
+    def test_malformed_version_or_missing_changelog_fails(self):
+        for bad in ("v0.3.0", "0.3", "0.3.0 extra", "", "0.3.0\n0.3.1"):
+            self._version(bad, "# Changelog\n\n## 0.3.0\n")
+            r = self.run_cli("--json")
+            self.assertEqual(r.returncode, 1, repr(bad))
+            self.assertEqual(json.loads(r.stdout)["version_mismatches"], ["VERSION is not MAJOR.MINOR.PATCH"])
+        (self.tmp / "CHANGELOG.md").unlink()
+        self._version("0.3.0", None)
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["version_mismatches"],
+                         ["CHANGELOG.md is missing for VERSION 0.3.0"])
+
+    def test_no_version_file_is_skipped_and_unreadable_version_exits_2(self):
+        (self.tmp / "CHANGELOG.md").write_text("# Changelog\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+        (self.tmp / "VERSION").write_bytes(b"\xff\xfe")
+        self.assertEqual(self.run_cli().returncode, 2)
+
     def test_unverifiable_inputs_exit_2(self):
         (self.tmp / "onecompany.py").write_text("print('no registry')\n")
         self.assertEqual(self.run_cli().returncode, 2)

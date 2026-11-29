@@ -6,7 +6,8 @@ not resolve inside the repository, (c) ``onecompany.py`` commands that no
 README/docs page documents as ``onecompany.py <command>``, and (d) dependency
 manifests (OC-P1-12 slice 2, #509) whose repo-relative path no page mentions, and
 (e) pages that invoke ``onecompany.py <name>`` where ``<name>`` is not a registered
-command (OC-P1-12 slice, #665).
+command (OC-P1-12 slice, #665), and (f) a ``VERSION`` that is not plain MAJOR.MINOR.PATCH
+or has no matching ``## <VERSION>`` heading in ``CHANGELOG.md`` (OC-P1-12, #667).
 No network, no writes.
 Exit 0 clean, 1 findings, 2 unable to verify.
 """
@@ -114,6 +115,25 @@ def unknown_commands(root: Path, registered: list[str]) -> list[str]:
     return out
 
 
+SEMVER = re.compile(r"\d+\.\d+\.\d+")
+
+
+def version_mismatches(root: Path) -> list[str]:
+    version_file = root / "VERSION"
+    if not version_file.is_file():
+        return []
+    version = _read(version_file).strip()
+    if not SEMVER.fullmatch(version):
+        return ["VERSION is not MAJOR.MINOR.PATCH"]
+    changelog = root / "CHANGELOG.md"
+    if not changelog.is_file():
+        return [f"CHANGELOG.md is missing for VERSION {version}"]
+    heading = re.compile(r"^##[ \t]+" + re.escape(version) + r"(?![\w.+-])", re.M)
+    if not heading.search(_read(changelog)):
+        return [f"CHANGELOG.md has no '## {version}' heading"]
+    return []
+
+
 def evaluate(root: Path) -> dict:
     if not root.is_dir():
         raise ValueError("root is not a directory")
@@ -127,7 +147,8 @@ def evaluate(root: Path) -> dict:
     return {"required_missing": missing, "broken_links": broken_links(root, pages),
             "undocumented_commands": undocumented,
             "undocumented_dependency_manifests": undocumented_manifests,
-            "unknown_commands": unknown_commands(root, registered)}
+            "unknown_commands": unknown_commands(root, registered),
+            "version_mismatches": version_mismatches(root)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     labels = (("required_missing", "REQUIRED_MISSING"), ("broken_links", "BROKEN_LINK"),
               ("undocumented_commands", "UNDOCUMENTED_COMMAND"),
               ("undocumented_dependency_manifests", "UNDOCUMENTED_DEPENDENCY_MANIFEST"),
-              ("unknown_commands", "UNKNOWN_COMMAND"))
+              ("unknown_commands", "UNKNOWN_COMMAND"), ("version_mismatches", "VERSION_MISMATCH"))
     if args.json:
         print(json.dumps(result, sort_keys=True))
     else:

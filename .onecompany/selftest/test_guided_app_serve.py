@@ -226,10 +226,33 @@ class GuidedAppServeTests(unittest.TestCase):
         brief.unlink()
         self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
 
+    def test_served_preview_evidence_tracks_file(self):
+        ev = self.tmp / "preview.json"
+        good = {"schema": "onecompany.local-preview-evidence.v1", "revision": "b" * 40,
+                "url": "http://127.0.0.1:8123/", "health": "PASS", "scope": "local_disposable",
+                "deployable": False}
+        ev.write_text(json.dumps(good), encoding="utf-8")
+        server = guided_app.make_server("127.0.0.1", 0, preview_evidence=str(ev))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        body = self._req(port)[2]
+        self.assertEqual(body.count('data-state="ready"'), 1)
+        self.assertRegex(body, r'id="preview".{0,200}?data-state="ready"')
+        ev.write_text(json.dumps({**good, "deployable": True}), encoding="utf-8")
+        body = self._req(port)[2]
+        self.assertNotIn('data-state="ready"', body)
+        self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
+        ev.unlink()
+        self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
+
     def test_serve_refuses_status_mixed_with_derived_input(self):
         status = self.tmp / "status.json"
         status.write_text(json.dumps({"welcome": "empty"}), encoding="utf-8")
-        for flag in ("--journey", "--mission-truth", "--ac-coverage", "--team", "--brief-status"):
+        for flag in ("--journey", "--mission-truth", "--ac-coverage", "--team", "--brief-status", "--preview-evidence"):
             with self.subTest(flag=flag), mock.patch.object(guided_app, "make_server") as made, \
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 code = guided_app.main(["--serve", "--port", "0", "--status", str(status), flag, str(self.journey)])

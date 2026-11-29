@@ -339,5 +339,48 @@ class GuidedAppTests(unittest.TestCase):
             self.assertEqual(run("--brief-status", str(d / "missing.json")).returncode, 2)
 
 
+    PREVIEW = {"schema": "onecompany.local-preview-evidence.v1", "revision": "a" * 40,
+               "url": "http://127.0.0.1:8123/", "health": "PASS", "scope": "local_disposable",
+               "deployable": False}
+
+    def test_preview_evidence_maps_only_preview_and_refuses_bad_evidence(self):
+        f = guided_app.statuses_from_preview_evidence
+        self.assertEqual(f(self.PREVIEW), {"preview": "ready"})
+        self.assertEqual(f({**self.PREVIEW, "url": "http://localhost:80/"}), {"preview": "ready"})
+        page = re.sub(r"<style>.*?</style>", "", guided_app.render(f(self.PREVIEW)), flags=re.S).lower()
+        for word in ("complete", "done", "success", "approved", "deployed"):
+            self.assertNotIn(word, page)
+        bad = [None, [], {**self.PREVIEW, "schema": "x"}, {**self.PREVIEW, "revision": "A" * 40},
+               {**self.PREVIEW, "revision": "abc"}, {**self.PREVIEW, "revision": 7},
+               {**self.PREVIEW, "health": "FAIL"}, {**self.PREVIEW, "scope": "production"},
+               {**self.PREVIEW, "deployable": True}, {**self.PREVIEW, "deployable": 0},
+               {k: v for k, v in self.PREVIEW.items() if k != "deployable"},
+               {**self.PREVIEW, "url": "http://example.com:80/"}, {**self.PREVIEW, "url": "http://127.0.0.1:8123"},
+               {**self.PREVIEW, "url": "https://127.0.0.1:8123/"}, {**self.PREVIEW, "url": 5}]
+        for item in bad:
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                f(item)
+
+    def test_cli_preview_evidence_file_combined_and_refusals(self):
+        run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "guided_app.py"), *a],
+                                        capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            e = d / "e.json"; e.write_text(json.dumps(self.PREVIEW))
+            r = run("--preview-evidence", str(e))
+            self.assertEqual(r.returncode, 0)
+            self.assertRegex(r.stdout, r'id="preview".{0,200}?data-state="ready"')
+            self.assertEqual(r.stdout.count('data-state="ready"'), 1)
+            status = d / "s.json"; status.write_text("{}")
+            self.assertEqual(run("--preview-evidence", str(e), "--status", str(status)).returncode, 2)
+            e.write_text(json.dumps({**self.PREVIEW, "deployable": True}))
+            bad = run("--preview-evidence", str(e))
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn("non-deployable", bad.stderr)
+            e.write_text('{"schema": "x", "schema": "x"}')
+            self.assertEqual(run("--preview-evidence", str(e)).returncode, 2)
+            self.assertEqual(run("--preview-evidence", str(d / "missing.json")).returncode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -59,7 +59,12 @@ class BoundedJsonTests(unittest.TestCase):
     def test_fifo_refused_without_blocking(self):
         fifo = self.tmp / "pipe.json"
         os.mkfifo(fifo)
-        self.assertEqual(self.reason(fifo), "regular file required")
+        # Child process with a timeout: a reader that blocks on the FIFO must fail this test, not hang the suite.
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from bounded_json import read_json\n"
+                "try:\n    read_json(sys.argv[2])\nexcept ValueError as e:\n    print(e)\n")
+        r = subprocess.run([sys.executable, "-c", code, str(ROOT / "scripts"), str(fifo)],
+                           capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.stdout.strip(), "regular file required", r.stderr)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
     def test_each_checker_fails_closed_on_fifo_and_symlink(self):

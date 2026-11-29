@@ -216,13 +216,16 @@ def loopback_host(host: str) -> str:
 
 def collect_statuses(status: str | None, journey: str | None, mission_truth: str | None,
                      ac_coverage: str | None = None, team: str | None = None,
-                     brief_status: str | None = None, preview_evidence: str | None = None) -> dict:
+                     brief_status: str | None = None, preview_evidence: str | None = None,
+                     onboard: str | None = None) -> dict:
     """Single status assembly for static render and --serve; --status never mixes with derived inputs."""
-    if status and (journey or mission_truth or ac_coverage or team or brief_status or preview_evidence):
+    if status and (journey or mission_truth or ac_coverage or team or brief_status or preview_evidence or onboard):
         raise ValueError("use either --status or --journey/--mission-truth, not both")
     statuses = read_json_file(Path(status), "status") if status else {}
     if journey:
         statuses = read_journey(Path(journey))
+    if onboard:
+        statuses = {**statuses, **statuses_from_onboard(read_json_file(Path(onboard), "onboard"))}
     if mission_truth:
         statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(mission_truth), "mission-truth"))}
     if ac_coverage:
@@ -240,10 +243,10 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
 
 def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False,
                ac_coverage: str | None = None, team: str | None = None, brief_status: str | None = None,
-               preview_evidence: str | None = None) -> str:
+               preview_evidence: str | None = None, onboard: str | None = None) -> str:
     """Render from inputs freshly read now; any unreadable input marks every screen as error."""
     try:
-        return render(collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence), rtl=rtl)
+        return render(collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence, onboard), rtl=rtl)
     except (OSError, ValueError):
         return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl)
 
@@ -331,10 +334,31 @@ def statuses_from_preview_evidence(data: object) -> dict[str, str]:
     return {"preview": "ready"}
 
 
+def statuses_from_onboard(data: object) -> dict[str, str]:
+    """Derive only Welcome and Discovery from `onboard --json`; never "complete", never authorizes anything."""
+    journey = data.get("journey") if isinstance(data, dict) else None
+    if not isinstance(journey, dict) or journey.get("source") != "read_only_onboard_assessment":
+        raise ValueError("onboard: unexpected report")
+    if journey.get("proposed_only") is not True:
+        raise ValueError("onboard: must be proposed-only")
+    for key in ("application_authorized", "actor_qualified", "write_lease_granted"):
+        if journey.get(key) is not False:
+            raise ValueError(f"onboard: {key} must be false")
+    path = journey.get("path")
+    if path not in ("create", "adopt", "blocked"):
+        raise ValueError("onboard: unknown path")
+    blockers = journey.get("safety_blockers")
+    if not isinstance(blockers, list) or not all(isinstance(i, str) for i in blockers):
+        raise ValueError("onboard: safety_blockers must be a list of strings")
+    if path == "blocked":
+        return {"welcome": "error", "discovery": "error"}
+    return {"welcome": "ready", "discovery": "error" if blockers else "ready"}
+
+
 def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,
                 mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None,
                 team: str | None = None, brief_status: str | None = None,
-                preview_evidence: str | None = None) -> http.server.HTTPServer:
+                preview_evidence: str | None = None, onboard: str | None = None) -> http.server.HTTPServer:
     """Read-only server bound to loopback: GET / and /healthz only; no request body is ever read."""
     bind = loopback_host(host)
 
@@ -357,7 +381,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path == "/":
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team, brief_status, preview_evidence), "text/html; charset=utf-8")
+                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team, brief_status, preview_evidence, onboard), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -386,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--team", help="saved output of `onecompany.py team --declare ... --json` to derive Team status from")
     parser.add_argument("--brief-status", help="saved output of `onecompany.py brief-status <brief>` to derive Brief status from")
     parser.add_argument("--preview-evidence", help="saved output of scripts/local_preview_evidence.py to derive Preview status from")
+    parser.add_argument("--onboard", help="saved output of `onecompany.py onboard --json` to derive Welcome and Discovery status from")
     parser.add_argument("--out", help="write HTML to this file instead of stdout")
     parser.add_argument("--rtl", action="store_true")
     parser.add_argument("--serve", action="store_true", help="serve read-only on a loopback address instead of rendering once")
@@ -398,9 +423,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("--serve is read-only and cannot be combined with --out")
             if not 0 <= args.port <= 65535:
                 raise ValueError("serve: port out of range")
-            if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team or args.brief_status or args.preview_evidence):
+            if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team or args.brief_status or args.preview_evidence or args.onboard):
                 raise ValueError("use either --status or --journey/--mission-truth, not both")
-            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status, args.preview_evidence)
+            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard)
             print(f"guided-app: serving read-only on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
             try:
                 server.serve_forever()
@@ -409,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 server.server_close()
             return 0
-        statuses = collect_statuses(args.status, args.journey, args.mission_truth, args.ac_coverage, args.team, args.brief_status, args.preview_evidence)
+        statuses = collect_statuses(args.status, args.journey, args.mission_truth, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard)
         page = render(statuses, rtl=args.rtl)
         if args.out:
             out = Path(args.out)

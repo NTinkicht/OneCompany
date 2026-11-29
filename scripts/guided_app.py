@@ -214,22 +214,30 @@ def loopback_host(host: str) -> str:
     return str(address)
 
 
+def collect_statuses(status: str | None, journey: str | None, mission_truth: str | None,
+                     ac_coverage: str | None = None, team: str | None = None) -> dict:
+    """Single status assembly for static render and --serve; --status never mixes with derived inputs."""
+    if status and (journey or mission_truth or ac_coverage or team):
+        raise ValueError("use either --status or --journey/--mission-truth, not both")
+    statuses = read_json_file(Path(status), "status") if status else {}
+    if journey:
+        statuses = read_journey(Path(journey))
+    if mission_truth:
+        statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(mission_truth), "mission-truth"))}
+    if ac_coverage:
+        statuses = {**statuses, **statuses_from_ac_coverage(read_json_file(Path(ac_coverage), "ac-coverage"))}
+    if team:
+        statuses = {**statuses, **statuses_from_team(read_json_file(Path(team), "team"))}
+    if not isinstance(statuses, dict):
+        raise ValueError("status file must be a JSON object")
+    return statuses
+
+
 def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False,
                ac_coverage: str | None = None, team: str | None = None) -> str:
     """Render from inputs freshly read now; any unreadable input marks every screen as error."""
     try:
-        statuses = read_json_file(Path(status), "status") if status else {}
-        if journey:
-            statuses = read_journey(Path(journey))
-        if mission_truth:
-            statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(mission_truth), "mission-truth"))}
-        if ac_coverage:
-            statuses = {**statuses, **statuses_from_ac_coverage(read_json_file(Path(ac_coverage), "ac-coverage"))}
-        if team:
-            statuses = {**statuses, **statuses_from_team(read_json_file(Path(team), "team"))}
-        if not isinstance(statuses, dict):
-            raise ValueError("status file must be a JSON object")
-        return render(statuses, rtl=rtl)
+        return render(collect_statuses(status, journey, mission_truth, ac_coverage, team), rtl=rtl)
     except (OSError, ValueError):
         return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl)
 
@@ -342,6 +350,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("--serve is read-only and cannot be combined with --out")
             if not 0 <= args.port <= 65535:
                 raise ValueError("serve: port out of range")
+            if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team):
+                raise ValueError("use either --status or --journey/--mission-truth, not both")
             server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team)
             print(f"guided-app: serving read-only on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
             try:
@@ -351,19 +361,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 server.server_close()
             return 0
-        if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team):
-            raise ValueError("use either --status or --journey/--mission-truth, not both")
-        statuses = read_json_file(Path(args.status), "status") if args.status else {}
-        if args.journey:
-            statuses = read_journey(Path(args.journey))
-        if args.mission_truth:
-            statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(args.mission_truth), "mission-truth"))}
-        if args.ac_coverage:
-            statuses = {**statuses, **statuses_from_ac_coverage(read_json_file(Path(args.ac_coverage), "ac-coverage"))}
-        if args.team:
-            statuses = {**statuses, **statuses_from_team(read_json_file(Path(args.team), "team"))}
-        if not isinstance(statuses, dict):
-            raise ValueError("status file must be a JSON object")
+        statuses = collect_statuses(args.status, args.journey, args.mission_truth, args.ac_coverage, args.team)
         page = render(statuses, rtl=args.rtl)
         if args.out:
             out = Path(args.out)

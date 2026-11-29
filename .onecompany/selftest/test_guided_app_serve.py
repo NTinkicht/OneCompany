@@ -103,6 +103,27 @@ class GuidedAppServeTests(unittest.TestCase):
         self.journey.unlink()
         self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
 
+    def test_served_quality_status_tracks_ac_coverage_file(self):
+        cov = self.tmp / "cov.json"
+        good = {"approved": 1, "covered": 0, "uncovered": ["a"], "unknown": []}
+        cov.write_text(json.dumps(good), encoding="utf-8")
+        server = guided_app.make_server("127.0.0.1", 0, ac_coverage=str(cov))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        body = self._req(port)[2]
+        self.assertEqual(body.count('data-state="ready"'), 1)
+        self.assertRegex(body, r'id="quality".{0,200}?data-state="ready"')
+        cov.write_text(json.dumps({**good, "unknown": ["x"]}), encoding="utf-8")
+        body = self._req(port)[2]
+        self.assertNotIn('data-state="ready"', body)
+        self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
+        cov.unlink()
+        self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
+
     def test_status_input_is_bounded_regular_file_read(self):
         import os
         status = self.tmp / "status.json"

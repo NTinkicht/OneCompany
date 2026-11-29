@@ -215,6 +215,42 @@ class GuidedAppTests(unittest.TestCase):
                                capture_output=True, text=True, timeout=20)
             self.assertEqual(r.returncode, 2)
 
+    def test_ac_coverage_maps_only_quality_and_refuses_bad_reports(self):
+        good = {"approved": 6, "covered": 2, "declarations": {}, "uncovered": ["a", "b", "c", "d"],
+                "uncovered_negative": [], "unknown": []}
+        f = guided_app.statuses_from_ac_coverage
+        self.assertEqual(f(good), {"quality": "ready"})
+        self.assertEqual(f({**good, "approved": 0, "covered": 0, "uncovered": []}), {})
+        page = guided_app.render(f({**good, "covered": 6, "uncovered": []})).lower()
+        for word in ("complete", "done", "success", "passed"):
+            self.assertNotIn(word, re.sub(r"<style>.*?</style>", "", page, flags=re.S))
+        bad = [None, [], {**good, "unknown": ["AC-9"]}, {**good, "covered": 3},
+               {**good, "approved": True}, {**good, "approved": "6"}, {**good, "covered": -1},
+               {**good, "uncovered": "a"}, {**good, "uncovered": [1, 2, 3, 4]},
+               {k: v for k, v in good.items() if k != "unknown"}]
+        for item in bad:
+            with self.assertRaises(ValueError):
+                f(item)
+
+    def test_cli_ac_coverage_file_combined_and_refusals(self):
+        run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "guided_app.py"), *a],
+                                        capture_output=True, text=True)
+        good = {"approved": 1, "covered": 0, "uncovered": ["a"], "unknown": []}
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            c = d / "c.json"; c.write_text(json.dumps(good))
+            r = run("--ac-coverage", str(c))
+            self.assertEqual(r.returncode, 0)
+            self.assertRegex(r.stdout, r'id="quality".{0,200}?data-state="ready"')
+            self.assertEqual(r.stdout.count('data-state="ready"'), 1)
+            status = d / "s.json"; status.write_text("{}")
+            self.assertEqual(run("--ac-coverage", str(c), "--status", str(status)).returncode, 2)
+            c.write_text(json.dumps({**good, "unknown": ["x"]}))
+            bad = run("--ac-coverage", str(c))
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn("unknown criteria", bad.stderr)
+            self.assertEqual(run("--ac-coverage", str(d / "missing.json")).returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,9 @@
 Reports (a) required docs that are missing, (b) relative markdown links that do
 not resolve inside the repository, (c) ``onecompany.py`` commands that no
 README/docs page documents as ``onecompany.py <command>``, and (d) dependency
-manifests (OC-P1-12 slice 2, #509) whose repo-relative path no page mentions.
+manifests (OC-P1-12 slice 2, #509) whose repo-relative path no page mentions, and
+(e) pages that invoke ``onecompany.py <name>`` where ``<name>`` is not a registered
+command (OC-P1-12 slice, #665).
 No network, no writes.
 Exit 0 clean, 1 findings, 2 unable to verify.
 """
@@ -99,18 +101,33 @@ def manifests(root: Path) -> list[str]:
     return out
 
 
+INVOKE = re.compile(r"onecompany\.py\s+([a-z][a-z0-9-]*)")
+
+
+def unknown_commands(root: Path, registered: list[str]) -> list[str]:
+    known = set(registered)
+    base = root.resolve()
+    out = []
+    for page in doc_files(root):
+        names = sorted(set(INVOKE.findall(_read(page))) - known)
+        out.extend(f"{page.resolve().relative_to(base).as_posix()} -> {n}" for n in names)
+    return out
+
+
 def evaluate(root: Path) -> dict:
     if not root.is_dir():
         raise ValueError("root is not a directory")
     missing = [r for r in REQUIRED if not (root / r).is_file()]
     text = "\n".join(_read(p) for p in doc_files(root))
-    undocumented = [c for c in commands(root)
+    registered = commands(root)
+    undocumented = [c for c in registered
                     if not re.search(r"onecompany\.py\s+" + re.escape(c) + r"(?![\w-])", text)]
     undocumented_manifests = [m for m in manifests(root) if not re.search(r"(?<![\w./-])(?:\.?/)?" + re.escape(m) + r"(?![\w-])", text, re.I)]
     pages = sorted({p.relative_to(root).as_posix() for p in doc_files(root)} | set(REQUIRED))
     return {"required_missing": missing, "broken_links": broken_links(root, pages),
             "undocumented_commands": undocumented,
-            "undocumented_dependency_manifests": undocumented_manifests}
+            "undocumented_dependency_manifests": undocumented_manifests,
+            "unknown_commands": unknown_commands(root, registered)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -125,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     labels = (("required_missing", "REQUIRED_MISSING"), ("broken_links", "BROKEN_LINK"),
               ("undocumented_commands", "UNDOCUMENTED_COMMAND"),
-              ("undocumented_dependency_manifests", "UNDOCUMENTED_DEPENDENCY_MANIFEST"))
+              ("undocumented_dependency_manifests", "UNDOCUMENTED_DEPENDENCY_MANIFEST"),
+              ("unknown_commands", "UNKNOWN_COMMAND"))
     if args.json:
         print(json.dumps(result, sort_keys=True))
     else:

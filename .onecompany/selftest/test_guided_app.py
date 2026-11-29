@@ -250,6 +250,50 @@ class GuidedAppTests(unittest.TestCase):
             self.assertEqual(bad.returncode, 2)
             self.assertIn("unknown criteria", bad.stderr)
             self.assertEqual(run("--ac-coverage", str(d / "missing.json")).returncode, 2)
+    def test_team_maps_only_team_and_refuses_bad_proposals(self):
+        import team_wizard
+        f = guided_app.statuses_from_team
+        plan = team_wizard.build_plan(["claude", "chatgpt"])
+        self.assertEqual(f(plan), {"team": "ready"})
+        solo = team_wizard.build_plan(["claude"])
+        self.assertEqual(f(solo), {"team": "ready"})
+        blocked = {**plan, "assignments": [{**plan["assignments"][0], "actor": team_wizard.BLOCKED}]}
+        self.assertEqual(f(blocked), {"team": "error"})
+        self.assertEqual(f({**plan, "assignments": []}), {})
+        page = guided_app.render(f(plan)).lower()
+        for word in ("complete", "done", "success", "passed"):
+            self.assertNotIn(word, re.sub(r"<style>.*?</style>", "", page, flags=re.S))
+        row = plan["assignments"][0]
+        bad = [None, [], {**plan, "authorization": "GRANTED"}, {**plan, "proposal_only": False},
+               {**plan, "proposal_only": 1}, {**plan, "additional_spend": 5}, {**plan, "additional_spend": False},
+               {**plan, "assignments": "x"}, {**plan, "assignments": [{**row, "status": "QUALIFIED"}]},
+               {**plan, "assignments": [{**row, "actor": 7}]}, {**plan, "assignments": ["x"]},
+               {k: v for k, v in plan.items() if k != "authorization"}]
+        for item in bad:
+            with self.assertRaises(ValueError):
+                f(item)
+
+    def test_cli_team_file_combined_and_refusals(self):
+        import team_wizard
+        run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "guided_app.py"), *a],
+                                        capture_output=True, text=True)
+        plan = team_wizard.build_plan(["claude", "chatgpt"])
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            t = d / "t.json"; t.write_text(json.dumps(plan))
+            r = run("--team", str(t))
+            self.assertEqual(r.returncode, 0)
+            self.assertRegex(r.stdout, r'id="team".{0,200}?data-state="ready"')
+            self.assertEqual(r.stdout.count('data-state="ready"'), 1)
+            status = d / "s.json"; status.write_text("{}")
+            self.assertEqual(run("--team", str(t), "--status", str(status)).returncode, 2)
+            t.write_text(json.dumps({**plan, "authorization": "GRANTED"}))
+            bad = run("--team", str(t))
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn("NOT_GRANTED", bad.stderr)
+            t.write_text('{"proposal_only": true, "proposal_only": true}')
+            self.assertEqual(run("--team", str(t)).returncode, 2)
+            self.assertEqual(run("--team", str(d / "missing.json")).returncode, 2)
 
 
 if __name__ == "__main__":

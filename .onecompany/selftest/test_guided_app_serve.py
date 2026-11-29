@@ -182,3 +182,25 @@ class GuidedAppServeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_served_team_status_tracks_team_file(self):
+        import team_wizard
+        team = self.tmp / "team.json"
+        plan = team_wizard.build_plan(["claude", "chatgpt"])
+        team.write_text(json.dumps(plan), encoding="utf-8")
+        server = guided_app.make_server("127.0.0.1", 0, team=str(team))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        body = self._req(port)[2]
+        self.assertEqual(body.count('data-state="ready"'), 1)
+        self.assertRegex(body, r'id="team".{0,200}?data-state="ready"')
+        team.write_text(json.dumps({**plan, "additional_spend": 1}), encoding="utf-8")
+        body = self._req(port)[2]
+        self.assertNotIn('data-state="ready"', body)
+        self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
+        team.unlink()
+        self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))

@@ -215,7 +215,7 @@ def loopback_host(host: str) -> str:
 
 
 def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False,
-               ac_coverage: str | None = None) -> str:
+               ac_coverage: str | None = None, team: str | None = None) -> str:
     """Render from inputs freshly read now; any unreadable input marks every screen as error."""
     try:
         statuses = read_json_file(Path(status), "status") if status else {}
@@ -225,6 +225,8 @@ def build_page(status: str | None, journey: str | None, mission_truth: str | Non
             statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(mission_truth), "mission-truth"))}
         if ac_coverage:
             statuses = {**statuses, **statuses_from_ac_coverage(read_json_file(Path(ac_coverage), "ac-coverage"))}
+        if team:
+            statuses = {**statuses, **statuses_from_team(read_json_file(Path(team), "team"))}
         if not isinstance(statuses, dict):
             raise ValueError("status file must be a JSON object")
         return render(statuses, rtl=rtl)
@@ -254,8 +256,31 @@ def statuses_from_ac_coverage(data: object) -> dict[str, str]:
     return {"quality": "ready"} if approved else {}
 
 
+def statuses_from_team(data: object) -> dict[str, str]:
+    """Derive only the Team status from `team --json` output; never "complete", never qualifies an actor."""
+    if not isinstance(data, dict):
+        raise ValueError("team: proposal must be a JSON object")
+    if data.get("proposal_only") is not True or data.get("authorization") != "NOT_GRANTED":
+        raise ValueError("team: must be a proposal with authorization NOT_GRANTED")
+    spend = data.get("additional_spend")
+    if isinstance(spend, bool) or spend != 0:
+        raise ValueError("team: additional_spend must be 0")
+    rows = data.get("assignments")
+    if not isinstance(rows, list):
+        raise ValueError("team: assignments must be a list")
+    blocked = False
+    for row in rows:
+        if not isinstance(row, dict) or row.get("status") != "UNQUALIFIED" or not isinstance(row.get("actor"), str):
+            raise ValueError("team: every assignment must be UNQUALIFIED")
+        blocked = blocked or row["actor"].startswith("BLOCKED")
+    if not rows:
+        return {}
+    return {"team": "error" if blocked else "ready"}
+
+
 def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,
-                mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None) -> http.server.HTTPServer:
+                mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None,
+                team: str | None = None) -> http.server.HTTPServer:
     """Read-only server bound to loopback: GET / and /healthz only; no request body is ever read."""
     bind = loopback_host(host)
 
@@ -278,7 +303,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path == "/":
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage), "text/html; charset=utf-8")
+                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -304,6 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--journey", help="saved output of `onecompany.py journey --json` to derive statuses from")
     parser.add_argument("--mission-truth", help="saved output of scripts/mission_truth.py to derive Mission Control status from")
     parser.add_argument("--ac-coverage", help="saved output of `onecompany.py ac-coverage --json` to derive Quality status from")
+    parser.add_argument("--team", help="saved output of `onecompany.py team --declare ... --json` to derive Team status from")
     parser.add_argument("--out", help="write HTML to this file instead of stdout")
     parser.add_argument("--rtl", action="store_true")
     parser.add_argument("--serve", action="store_true", help="serve read-only on a loopback address instead of rendering once")
@@ -316,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("--serve is read-only and cannot be combined with --out")
             if not 0 <= args.port <= 65535:
                 raise ValueError("serve: port out of range")
-            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage)
+            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team)
             print(f"guided-app: serving read-only on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
             try:
                 server.serve_forever()
@@ -325,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 server.server_close()
             return 0
-        if args.status and (args.journey or args.mission_truth or args.ac_coverage):
+        if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team):
             raise ValueError("use either --status or --journey/--mission-truth, not both")
         statuses = read_json_file(Path(args.status), "status") if args.status else {}
         if args.journey:
@@ -334,6 +360,8 @@ def main(argv: list[str] | None = None) -> int:
             statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(args.mission_truth), "mission-truth"))}
         if args.ac_coverage:
             statuses = {**statuses, **statuses_from_ac_coverage(read_json_file(Path(args.ac_coverage), "ac-coverage"))}
+        if args.team:
+            statuses = {**statuses, **statuses_from_team(read_json_file(Path(args.team), "team"))}
         if not isinstance(statuses, dict):
             raise ValueError("status file must be a JSON object")
         page = render(statuses, rtl=args.rtl)

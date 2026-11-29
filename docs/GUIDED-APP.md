@@ -1,0 +1,55 @@
+# Guided application: operator guide
+
+`python onecompany.py guided-app` renders the eight guided screens
+(Welcome, Discovery, Brief, Team, Build, Quality, Preview, Mission Control) as one
+accessible, responsive, no-JavaScript page styled from `.onecompany/ui/design-tokens.json`.
+It only **reads** saved output from other OneCompany commands. It never runs them,
+never approves anything, never qualifies an actor and never deploys.
+
+## Quick start
+
+1. Render once to a file: `python onecompany.py guided-app --out guided.html`
+2. Or serve it read-only on your own machine: `python onecompany.py guided-app --serve`
+   and open `http://127.0.0.1:8765/`. `GET /` and `GET /healthz` only; every other method is refused.
+3. Feed it real status by saving the output of the commands below and passing the file.
+   With no input every screen honestly reads "Not started".
+
+## Which saved output feeds which screen
+
+| Flag | Producing command (save its stdout to a file) | Screens it can set |
+|---|---|---|
+| `--onboard` | `python onecompany.py onboard --json` | Welcome, Discovery |
+| `--journey` | `python onecompany.py journey --json` | Discovery, Brief, Build |
+| `--brief-status` | `python onecompany.py brief-status <brief>` | Brief |
+| `--team` | `python onecompany.py team --declare <actors> --json` | Team |
+| `--ac-coverage` | `python onecompany.py ac-coverage --json` | Quality |
+| `--preview-evidence` | `python scripts/local_preview_evidence.py` | Preview |
+| `--mission-truth` | `python scripts/mission_truth.py` | Mission Control |
+| `--status` | a hand-written JSON map of screen to `ready`, `empty`, `error` or `slow` | any |
+
+Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
+`--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
+(default 8765) configure `--serve`.
+
+Example, with the saved files `onboard.json` and `team.json`:
+
+`python onecompany.py guided-app --onboard onboard.json --team team.json --out guided.html`
+
+## Honesty rules (these are tested)
+
+- No screen ever says "complete". The only states are Ready, Not started, Error and Loading.
+- Each derived input sets only the screens listed above, and only conservatively: a proposal is
+  "Ready", never an approval. Approval of a brief, qualification of an actor, deployability and write
+  leases are always refused if the saved output claims them.
+- A malformed, oversized, duplicate-key, non-regular or unreadable input is refused. In a static render
+  the command exits with status 2; when serving, every screen shows Error until the input is fixed.
+- `--status` cannot be combined with any derived input.
+- `--serve` binds only to a literal loopback address (`127.0.0.1` or `::1`), sends no-store and CSP
+  headers, and re-reads the input files on every request.
+- `--serve` cannot be combined with `--out`.
+
+## Related
+
+- [Guided first-run journey](FIRST-RUN-JOURNEY.md)
+- [Command reference](COMMAND-REFERENCE.md)
+- [Onboarding](ONBOARDING.md)

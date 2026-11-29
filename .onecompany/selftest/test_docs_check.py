@@ -53,6 +53,7 @@ class DocsCheckTests(unittest.TestCase):
             f"[x]({Path(r).name})" for r in docs_check.REQUIRED if r not in ("README.md", "docs/INDEX.md", "docs/GUIDED-APP.md")) + "\n")
         self.assertEqual(json.loads(self.run_cli("--json").stdout)["unindexed"], ["docs/INDEX.md does not link docs/GUIDED-APP.md"])
 
+    @unittest.skipUnless((ROOT / "docs" / "MASTER-EVOLUTION-ROADMAP-2026.md").is_file(), "source checkout only; bootstrapped targets carry their own README")
     def test_repository_documentation_is_indexed(self):
         self.assertEqual(docs_check.unindexed(ROOT), [])
 

@@ -179,10 +179,6 @@ class GuidedAppServeTests(unittest.TestCase):
                 self.assertEqual(headers["x-content-type-options"], "nosniff")
                 self.assertEqual(headers["cache-control"], "no-store")
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_served_team_status_tracks_team_file(self):
         import team_wizard
         team = self.tmp / "team.json"
@@ -204,3 +200,7 @@ if __name__ == "__main__":
         self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
         team.unlink()
         self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
+
+
+if __name__ == "__main__":
+    unittest.main()

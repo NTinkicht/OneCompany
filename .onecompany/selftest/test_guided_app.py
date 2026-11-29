@@ -381,6 +381,51 @@ class GuidedAppTests(unittest.TestCase):
             self.assertEqual(run("--preview-evidence", str(e)).returncode, 2)
             self.assertEqual(run("--preview-evidence", str(d / "missing.json")).returncode, 2)
 
+    ONBOARD = {"journey": {"source": "read_only_onboard_assessment", "proposed_only": True,
+                           "application_authorized": False, "actor_qualified": False,
+                           "write_lease_granted": False, "path": "adopt", "safety_blockers": []}}
+
+    def _onboard(self, **over):
+        return {"journey": {**self.ONBOARD["journey"], **over}}
+
+    def test_onboard_maps_only_welcome_and_discovery_and_refuses_bad_reports(self):
+        f = guided_app.statuses_from_onboard
+        self.assertEqual(f(self.ONBOARD), {"welcome": "ready", "discovery": "ready"})
+        self.assertEqual(f(self._onboard(path="create")), {"welcome": "ready", "discovery": "ready"})
+        self.assertEqual(f(self._onboard(safety_blockers=["collision"])), {"welcome": "ready", "discovery": "error"})
+        self.assertEqual(f(self._onboard(path="blocked", safety_blockers=["x"])), {"welcome": "error", "discovery": "error"})
+        page = re.sub(r"<style>.*?</style>", "", guided_app.render(f(self.ONBOARD)), flags=re.S).lower()
+        for word in ("complete", "done", "success", "approved"):
+            self.assertNotIn(word, page)
+        bad = [None, [], {}, {"journey": []}, self._onboard(source="x"), self._onboard(proposed_only=False),
+               self._onboard(application_authorized=True), self._onboard(actor_qualified=True),
+               self._onboard(write_lease_granted=1), self._onboard(path="start"), self._onboard(path=None),
+               self._onboard(safety_blockers="none"), self._onboard(safety_blockers=[3])]
+        for item in bad:
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                f(item)
+
+    def test_cli_onboard_file_combined_and_refusals(self):
+        run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "guided_app.py"), *a],
+                                        capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            e = d / "o.json"; e.write_text(json.dumps(self.ONBOARD))
+            r = run("--onboard", str(e))
+            self.assertEqual(r.returncode, 0)
+            self.assertRegex(r.stdout, r'id="welcome".{0,200}?data-state="ready"')
+            self.assertRegex(r.stdout, r'id="discovery".{0,200}?data-state="ready"')
+            self.assertEqual(r.stdout.count('data-state="ready"'), 2)
+            status = d / "s.json"; status.write_text("{}")
+            self.assertEqual(run("--onboard", str(e), "--status", str(status)).returncode, 2)
+            e.write_text(json.dumps(self._onboard(application_authorized=True)))
+            bad = run("--onboard", str(e))
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn("application_authorized must be false", bad.stderr)
+            e.write_text('{"journey": {}, "journey": {}}')
+            self.assertEqual(run("--onboard", str(e)).returncode, 2)
+            self.assertEqual(run("--onboard", str(d / "missing.json")).returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -103,6 +103,30 @@ class GuidedAppServeTests(unittest.TestCase):
         self.journey.unlink()
         self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
 
+    def test_status_input_is_bounded_regular_file_read(self):
+        import os
+        status = self.tmp / "status.json"
+        status.write_text('{"discovery": "ready"}', encoding="utf-8")
+        ok = guided_app.build_page(str(status), None, None)  # positive control
+        self.assertIn('data-state="ready"', ok)
+        self.assertNotIn('data-state="error"', ok)
+        status.write_text('{"discovery": "ready"}' + " " * (guided_app.MAX_JOURNEY_BYTES + 1), encoding="utf-8")
+        big = guided_app.build_page(str(status), None, None)
+        self.assertNotIn('data-state="ready"', big)
+        self.assertEqual(big.count('data-state="error"'), len(guided_app.SCREENS))
+        fifo = self.tmp / "status.fifo"
+        os.mkfifo(fifo)
+        result = []
+        worker = threading.Thread(target=lambda: result.append(guided_app.build_page(str(fifo), None, None)), daemon=True)
+        worker.start()
+        worker.join(10)
+        if worker.is_alive():  # unblock the stuck open() so the test cannot leak a hung thread
+            os.close(os.open(fifo, os.O_RDWR))
+            worker.join(5)
+            self.fail("build_page blocked on a FIFO status input")
+        self.assertEqual(result[0].count('data-state="error"'), len(guided_app.SCREENS))
+        self.assertNotIn('data-state="ready"', result[0])
+
     def test_security_headers_on_every_response(self):
         port = self._serve()
         for method, path in (("GET", "/"), ("GET", "/healthz"), ("GET", "/x"), ("POST", "/")):

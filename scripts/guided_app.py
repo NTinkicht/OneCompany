@@ -217,7 +217,7 @@ def loopback_host(host: str) -> str:
 def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False) -> str:
     """Render from inputs freshly read now; any unreadable input marks every screen as error."""
     try:
-        statuses = json.loads(Path(status).read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys) if status else {}
+        statuses = read_json_file(Path(status), "status") if status else {}
         if journey:
             statuses = read_journey(Path(journey))
         if mission_truth:
@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.status and (args.journey or args.mission_truth):
             raise ValueError("use either --status or --journey/--mission-truth, not both")
-        statuses = json.loads(Path(args.status).read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys) if args.status else {}
+        statuses = read_json_file(Path(args.status), "status") if args.status else {}
         if args.journey:
             statuses = read_journey(Path(args.journey))
         if args.mission_truth:

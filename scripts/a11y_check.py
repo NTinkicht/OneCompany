@@ -14,25 +14,20 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bounded_json import read_json  # noqa: E402
+
 HEX40 = re.compile(r"[0-9a-f]{40}")
 IMPACTS = {"minor", "moderate", "serious", "critical"}
 BLOCKING = {"serious", "critical"}
 
 
-def _reject_duplicate_keys(pairs):
-    """``object_pairs_hook``: json keeps the last repeated key, which could hide a violation or a revision; refuse it."""
-    keys = [key for key, _ in pairs]
-    if len(keys) != len(set(keys)):
-        raise ValueError("duplicate key")
-    return dict(pairs)
-
-
 def load_pages(path: Path) -> list[dict]:
     """Return validated pages; raise ValueError on anything malformed."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"report unreadable: {path.name} ({exc.__class__.__name__})") from exc
+        data = read_json(path)
+    except ValueError as exc:
+        raise ValueError(f"report unreadable: {path.name} ({exc})") from exc
     if not isinstance(data, dict):
         raise ValueError("report is not an object")
     revision = data.get("revision")

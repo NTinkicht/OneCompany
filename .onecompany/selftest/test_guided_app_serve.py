@@ -127,6 +127,28 @@ class GuidedAppServeTests(unittest.TestCase):
         self.assertEqual(result[0].count('data-state="error"'), len(guided_app.SCREENS))
         self.assertNotIn('data-state="ready"', result[0])
 
+    def test_non_string_status_values_render_error_page_over_http(self):
+        status = self.tmp / "status.json"
+        server = guided_app.make_server("127.0.0.1", 0, status=str(status))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        status.write_text('{"discovery": "ready"}', encoding="utf-8")  # positive control
+        code, _, body = self._req(port)
+        self.assertEqual(code, 200)
+        self.assertIn('data-state="ready"', body)
+        self.assertNotIn('data-state="error"', body)
+        for text in ('{"discovery": []}', '{"discovery": {}}', '{"discovery": 1}', '{"discovery": null}'):
+            with self.subTest(text=text):
+                status.write_text(text, encoding="utf-8")
+                code, _, body = self._req(port)
+                self.assertEqual(code, 200)
+                self.assertNotIn('data-state="ready"', body)
+                self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
+
     def test_security_headers_on_every_response(self):
         port = self._serve()
         for method, path in (("GET", "/"), ("GET", "/healthz"), ("GET", "/x"), ("POST", "/")):

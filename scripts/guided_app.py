@@ -154,7 +154,7 @@ def theme_vars(data: object, theme: str) -> str:
 def render(statuses: dict[str, str] | None = None, tokens: object | None = None, rtl: bool = False) -> str:
     statuses = statuses or {}
     for key, value in statuses.items():
-        if key not in {s[0] for s in SCREENS} or value not in STATES:
+        if key not in {s[0] for s in SCREENS} or not isinstance(value, str) or value not in STATES:
             raise ValueError(f"unknown screen or state: {key!r}={value!r}")
     data = tokens if tokens is not None else json.loads(TOKENS.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
     target = data.get("min_target_px") if isinstance(data, dict) else None

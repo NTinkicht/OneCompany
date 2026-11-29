@@ -101,7 +101,7 @@ def manifests(root: Path) -> list[str]:
     return out
 
 
-INVOKE = re.compile(r"onecompany\.py\s+([a-z][a-z0-9-]*)")
+INVOKE = re.compile(r"onecompany\.py\s+([a-z][^\s`'\"()<>|;&,]*)")
 
 
 def unknown_commands(root: Path, registered: list[str]) -> list[str]:
@@ -109,7 +109,7 @@ def unknown_commands(root: Path, registered: list[str]) -> list[str]:
     base = root.resolve()
     out = []
     for page in doc_files(root):
-        names = sorted(set(INVOKE.findall(_read(page))) - known)
+        names = sorted({t.rstrip('.:!?') for t in INVOKE.findall(_read(page))} - known)
         out.extend(f"{page.resolve().relative_to(base).as_posix()} -> {n}" for n in names)
     return out
 

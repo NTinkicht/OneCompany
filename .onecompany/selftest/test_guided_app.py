@@ -295,6 +295,49 @@ class GuidedAppTests(unittest.TestCase):
             self.assertEqual(run("--team", str(t)).returncode, 2)
             self.assertEqual(run("--team", str(d / "missing.json")).returncode, 2)
 
+    def test_brief_status_maps_only_brief_and_refuses_bad_summaries(self):
+        import brief_status
+        f = guided_app.statuses_from_brief_status
+        blocked = brief_status._blocked("unsafe_or_malformed_brief", "recreate_saved_brief")
+        self.assertEqual(f(blocked), {"brief": "error"})
+        incomplete = {"stage": "DRAFT_INCOMPLETE", "missing": ["problem"], "blockers": [],
+                      "next_action": "collect_owner_answers", "approved": False}
+        self.assertEqual(f(incomplete), {"brief": "ready"})
+        full = {**incomplete, "stage": "DRAFT_COMPLETE_NOT_APPROVED", "missing": []}
+        self.assertEqual(f(full), {"brief": "ready"})
+        page = re.sub(r"<style>.*?</style>", "", guided_app.render(f(full)), flags=re.S).lower()
+        for word in ("complete", "done", "success", "approved"):
+            self.assertNotIn(word, page)
+        bad = [None, [], {**full, "approved": True}, {**full, "approved": None},
+               {k: v for k, v in full.items() if k != "approved"}, {**full, "stage": "APPROVED"},
+               {**full, "stage": 3}, {**full, "missing": "x"}, {**full, "blockers": [1]},
+               {**blocked, "blockers": []}, {**full, "blockers": ["x"]}]
+        for item in bad:
+            with self.assertRaises(ValueError):
+                f(item)
+
+    def test_cli_brief_status_file_combined_and_refusals(self):
+        run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "guided_app.py"), *a],
+                                        capture_output=True, text=True)
+        good = {"stage": "DRAFT_INCOMPLETE", "missing": ["problem"], "blockers": [],
+                "next_action": "collect_owner_answers", "approved": False}
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            b = d / "b.json"; b.write_text(json.dumps(good))
+            r = run("--brief-status", str(b))
+            self.assertEqual(r.returncode, 0)
+            self.assertRegex(r.stdout, r'id="brief".{0,200}?data-state="ready"')
+            self.assertEqual(r.stdout.count('data-state="ready"'), 1)
+            status = d / "s.json"; status.write_text("{}")
+            self.assertEqual(run("--brief-status", str(b), "--status", str(status)).returncode, 2)
+            b.write_text(json.dumps({**good, "approved": True}))
+            bad = run("--brief-status", str(b))
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn("approved must be false", bad.stderr)
+            b.write_text('{"stage": "BLOCKED", "stage": "BLOCKED"}')
+            self.assertEqual(run("--brief-status", str(b)).returncode, 2)
+            self.assertEqual(run("--brief-status", str(d / "missing.json")).returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

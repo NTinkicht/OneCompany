@@ -204,10 +204,32 @@ class GuidedAppServeTests(unittest.TestCase):
         team.unlink()
         self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
 
+    def test_served_brief_status_tracks_file(self):
+        brief = self.tmp / "brief-status.json"
+        good = {"stage": "DRAFT_INCOMPLETE", "missing": ["problem"], "blockers": [],
+                "next_action": "collect_owner_answers", "approved": False}
+        brief.write_text(json.dumps(good), encoding="utf-8")
+        server = guided_app.make_server("127.0.0.1", 0, brief_status=str(brief))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        body = self._req(port)[2]
+        self.assertEqual(body.count('data-state="ready"'), 1)
+        self.assertRegex(body, r'id="brief".{0,200}?data-state="ready"')
+        brief.write_text(json.dumps({**good, "approved": True}), encoding="utf-8")
+        body = self._req(port)[2]
+        self.assertNotIn('data-state="ready"', body)
+        self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
+        brief.unlink()
+        self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
+
     def test_serve_refuses_status_mixed_with_derived_input(self):
         status = self.tmp / "status.json"
         status.write_text(json.dumps({"welcome": "empty"}), encoding="utf-8")
-        for flag in ("--journey", "--mission-truth", "--ac-coverage", "--team"):
+        for flag in ("--journey", "--mission-truth", "--ac-coverage", "--team", "--brief-status"):
             with self.subTest(flag=flag), mock.patch.object(guided_app, "make_server") as made, \
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 code = guided_app.main(["--serve", "--port", "0", "--status", str(status), flag, str(self.journey)])

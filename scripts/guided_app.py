@@ -215,9 +215,10 @@ def loopback_host(host: str) -> str:
 
 
 def collect_statuses(status: str | None, journey: str | None, mission_truth: str | None,
-                     ac_coverage: str | None = None, team: str | None = None) -> dict:
+                     ac_coverage: str | None = None, team: str | None = None,
+                     brief_status: str | None = None) -> dict:
     """Single status assembly for static render and --serve; --status never mixes with derived inputs."""
-    if status and (journey or mission_truth or ac_coverage or team):
+    if status and (journey or mission_truth or ac_coverage or team or brief_status):
         raise ValueError("use either --status or --journey/--mission-truth, not both")
     statuses = read_json_file(Path(status), "status") if status else {}
     if journey:
@@ -228,16 +229,18 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
         statuses = {**statuses, **statuses_from_ac_coverage(read_json_file(Path(ac_coverage), "ac-coverage"))}
     if team:
         statuses = {**statuses, **statuses_from_team(read_json_file(Path(team), "team"))}
+    if brief_status:
+        statuses = {**statuses, **statuses_from_brief_status(read_json_file(Path(brief_status), "brief-status"))}
     if not isinstance(statuses, dict):
         raise ValueError("status file must be a JSON object")
     return statuses
 
 
 def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False,
-               ac_coverage: str | None = None, team: str | None = None) -> str:
+               ac_coverage: str | None = None, team: str | None = None, brief_status: str | None = None) -> str:
     """Render from inputs freshly read now; any unreadable input marks every screen as error."""
     try:
-        return render(collect_statuses(status, journey, mission_truth, ac_coverage, team), rtl=rtl)
+        return render(collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status), rtl=rtl)
     except (OSError, ValueError):
         return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl)
 
@@ -286,9 +289,32 @@ def statuses_from_team(data: object) -> dict[str, str]:
     return {"team": "error" if blocked else "ready"}
 
 
+BRIEF_STAGES = {"BLOCKED": "error", "DRAFT_INCOMPLETE": "ready", "DRAFT_COMPLETE_NOT_APPROVED": "ready"}
+
+
+def statuses_from_brief_status(data: object) -> dict[str, str]:
+    """Derive only the Brief status from `brief-status` output; never "complete", never implies approval."""
+    if not isinstance(data, dict):
+        raise ValueError("brief-status: summary must be a JSON object")
+    stage = data.get("stage")
+    if not isinstance(stage, str) or stage not in BRIEF_STAGES:
+        raise ValueError("brief-status: unknown stage")
+    if data.get("approved") is not False:
+        raise ValueError("brief-status: approved must be false")
+    for key in ("missing", "blockers"):
+        value = data.get(key)
+        if not isinstance(value, list) or not all(isinstance(i, str) for i in value):
+            raise ValueError(f"brief-status: {key} must be a list of strings")
+    if stage == "BLOCKED" and not data["blockers"]:
+        raise ValueError("brief-status: BLOCKED requires blockers")
+    if stage != "BLOCKED" and data["blockers"]:
+        raise ValueError("brief-status: only BLOCKED may carry blockers")
+    return {"brief": BRIEF_STAGES[stage]}
+
+
 def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,
                 mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None,
-                team: str | None = None) -> http.server.HTTPServer:
+                team: str | None = None, brief_status: str | None = None) -> http.server.HTTPServer:
     """Read-only server bound to loopback: GET / and /healthz only; no request body is ever read."""
     bind = loopback_host(host)
 
@@ -311,7 +337,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path == "/":
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team), "text/html; charset=utf-8")
+                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team, brief_status), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -338,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mission-truth", help="saved output of scripts/mission_truth.py to derive Mission Control status from")
     parser.add_argument("--ac-coverage", help="saved output of `onecompany.py ac-coverage --json` to derive Quality status from")
     parser.add_argument("--team", help="saved output of `onecompany.py team --declare ... --json` to derive Team status from")
+    parser.add_argument("--brief-status", help="saved output of `onecompany.py brief-status <brief>` to derive Brief status from")
     parser.add_argument("--out", help="write HTML to this file instead of stdout")
     parser.add_argument("--rtl", action="store_true")
     parser.add_argument("--serve", action="store_true", help="serve read-only on a loopback address instead of rendering once")
@@ -350,9 +377,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("--serve is read-only and cannot be combined with --out")
             if not 0 <= args.port <= 65535:
                 raise ValueError("serve: port out of range")
-            if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team):
+            if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team or args.brief_status):
                 raise ValueError("use either --status or --journey/--mission-truth, not both")
-            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team)
+            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status)
             print(f"guided-app: serving read-only on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
             try:
                 server.serve_forever()
@@ -361,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 server.server_close()
             return 0
-        statuses = collect_statuses(args.status, args.journey, args.mission_truth, args.ac_coverage, args.team)
+        statuses = collect_statuses(args.status, args.journey, args.mission_truth, args.ac_coverage, args.team, args.brief_status)
         page = render(statuses, rtl=args.rtl)
         if args.out:
             out = Path(args.out)

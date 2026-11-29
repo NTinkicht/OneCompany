@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
+import io
 import json
 import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -200,6 +203,25 @@ class GuidedAppServeTests(unittest.TestCase):
         self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
         team.unlink()
         self.assertEqual(self._req(port)[2].count('data-state="error"'), len(guided_app.SCREENS))
+
+    def test_serve_refuses_status_mixed_with_derived_input(self):
+        status = self.tmp / "status.json"
+        status.write_text(json.dumps({"welcome": "empty"}), encoding="utf-8")
+        for flag in ("--journey", "--mission-truth", "--ac-coverage", "--team"):
+            with self.subTest(flag=flag), mock.patch.object(guided_app, "make_server") as made, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                code = guided_app.main(["--serve", "--port", "0", "--status", str(status), flag, str(self.journey)])
+            self.assertEqual(code, 2)
+            self.assertIn("use either --status or", err.getvalue())
+            made.assert_not_called()
+
+    def test_build_page_conflict_renders_all_error_and_matches_static_rule(self):
+        status = self.tmp / "status.json"
+        status.write_text(json.dumps({"welcome": "empty"}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            guided_app.collect_statuses(str(status), str(self.journey), None)
+        body = guided_app.build_page(str(status), str(self.journey), None)
+        self.assertEqual(body.count('data-state="error"'), len(guided_app.SCREENS))
 
 
 if __name__ == "__main__":

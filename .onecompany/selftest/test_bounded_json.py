@@ -48,6 +48,16 @@ class BoundedJsonTests(unittest.TestCase):
         self.assertEqual(self.reason(self.tmp), "regular file required")
         self.assertEqual(self.reason(self.tmp / "missing.json"), "file unreadable")
 
+    def test_read_time_io_error_is_normalized(self):
+        import errno
+        from unittest import mock
+
+        good = self.tmp / "ok.json"
+        good.write_text("{}", encoding="utf-8")
+        self.assertEqual(read_json(good), {})  # positive control: same file reads fine unpatched
+        with mock.patch("os.fdopen", side_effect=OSError(errno.EIO, "io error")):
+            self.assertEqual(self.reason(good), "file unreadable")
+
     def test_symlink_refused(self):
         real = self.tmp / "real.json"
         real.write_text("{}", encoding="utf-8")

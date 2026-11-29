@@ -36,6 +36,9 @@ def read_json(path: Path, max_bytes: int = MAX_BYTES) -> object:
             raise ValueError("regular file required")
         with os.fdopen(descriptor, "rb", closefd=False) as stream:
             raw = stream.read(max_bytes + 1)
+    except OSError:
+        # A read-time I/O error (e.g. EIO) must surface as the same unreadable-evidence ValueError.
+        raise ValueError("file unreadable") from None
     finally:
         os.close(descriptor)
     if len(raw) > max_bytes:

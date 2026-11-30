@@ -57,6 +57,47 @@ class DocsCheckTests(unittest.TestCase):
     def test_repository_documentation_is_indexed(self):
         self.assertEqual(docs_check.unindexed(ROOT), [])
 
+    def _anchor_pages(self, other: str, link: str):
+        (self.tmp / "docs" / "OTHER.md").write_text(other)
+        base = "\n".join(l for l in self.readme.read_text().splitlines() if not l.startswith("[x]("))
+        self.readme.write_text(base + f"\n[x]({link})\n")
+
+    def test_broken_cross_page_anchor_fails_and_valid_control_passes(self):
+        self._anchor_pages("# Top\n\n## Set Up (v2)\n", "docs/OTHER.md#set-up-v2")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# Top\n", "docs/OTHER.md#missing-heading")
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["broken_anchors"],
+                         ["README.md -> docs/OTHER.md#missing-heading (no such heading)"])
+        self.assertIn("BROKEN_ANCHOR README.md -> docs/OTHER.md#missing-heading", self.run_cli().stdout)
+
+    def test_same_page_anchor_checked(self):
+        self.readme.write_text(self.readme.read_text() + "# Intro\n[ok](#intro) [bad](#nope)\n")
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["broken_anchors"],
+                         ["README.md -> #nope (no such heading)"])
+
+    def test_duplicate_headings_get_numbered_anchors(self):
+        self._anchor_pages("# A\n# A\n", "docs/OTHER.md#a-1")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self._anchor_pages("# A\n# A\n", "docs/OTHER.md#a-2")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_heading_inside_fenced_code_is_not_an_anchor(self):
+        self._anchor_pages("# Real\n```\n# Fake\n```\n", "docs/OTHER.md#fake")
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["broken_anchors"],
+                         ["README.md -> docs/OTHER.md#fake (no such heading)"])
+
+    def test_external_and_non_markdown_targets_are_ignored(self):
+        (self.tmp / "docs" / "data.json").write_text("{}")
+        self.readme.write_text(self.readme.read_text() + "[e](https://example.com/p#zzz) [j](docs/data.json#zzz)\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+
+    @unittest.skipUnless((ROOT / "docs" / "MASTER-EVOLUTION-ROADMAP-2026.md").is_file(), "source checkout only")
+    def test_repository_anchors_resolve(self):
+        pages = sorted({p.relative_to(ROOT).as_posix() for p in docs_check.doc_files(ROOT)})
+        self.assertEqual(docs_check.broken_anchors(ROOT, pages), [])
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

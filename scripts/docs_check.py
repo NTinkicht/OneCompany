@@ -9,7 +9,8 @@ manifests (OC-P1-12 slice 2, #509) whose repo-relative path no page mentions, an
 command (OC-P1-12 slice, #665), and (f) a ``VERSION`` that is not plain MAJOR.MINOR.PATCH
 or has no matching ``## <VERSION>`` heading in ``CHANGELOG.md`` (OC-P1-12, #667).
 (g) required pages that ``docs/INDEX.md`` does not link, or a README that does not link the
-index (OC-P1-12, #669).
+index (OC-P1-12, #669), and (h) relative markdown links whose ``#fragment`` names no heading in
+the target page (OC-P1-12, #679).
 No network, no writes.
 Exit 0 clean, 1 findings, 2 unable to verify.
 """
@@ -79,6 +80,55 @@ def broken_links(root: Path, rels: list[str]) -> list[str]:
                 continue
             if not dest.exists():
                 out.append(f"{rel} -> {target}")
+    return out
+
+
+HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$")
+INLINE_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def heading_slugs(text: str) -> set[str]:
+    """GitHub-style heading anchors; fenced code is skipped and repeats get -1, -2 suffixes."""
+    out: set[str] = set()
+    seen: dict[str, int] = {}
+    fenced = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        match = None if fenced else HEADING.match(line)
+        if not match:
+            continue
+        title = INLINE_LINK.sub(r"\1", match.group(1)).replace("`", "")
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        out.add(slug if count == 0 else f"{slug}-{count}")
+    return out
+
+
+def broken_anchors(root: Path, rels: list[str]) -> list[str]:
+    base = root.resolve()
+    out = []
+    for rel in rels:
+        page = root / rel
+        if not page.is_file():
+            continue
+        for target in sorted(set(LINK.findall(_read(page)))):
+            if "#" not in target or re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+                continue
+            path, fragment = target.split("#", 1)
+            fragment = fragment.split("?", 1)[0].lower()
+            path = path.split("?", 1)[0]
+            dest = (page.parent / path).resolve() if path else page.resolve()
+            try:
+                dest.relative_to(base)
+            except ValueError:
+                continue  # reported by broken_links
+            if dest.suffix.lower() != ".md" or not dest.is_file() or dest.is_symlink() or not fragment:
+                continue
+            if fragment not in heading_slugs(_read(dest)):
+                out.append(f"{rel} -> {target} (no such heading)")
     return out
 
 
@@ -177,7 +227,8 @@ def evaluate(root: Path) -> dict:
             "undocumented_dependency_manifests": undocumented_manifests,
             "unknown_commands": unknown_commands(root, registered),
             "version_mismatches": version_mismatches(root),
-            "unindexed": unindexed(root)}
+            "unindexed": unindexed(root),
+            "broken_anchors": broken_anchors(root, pages)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -194,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
               ("undocumented_commands", "UNDOCUMENTED_COMMAND"),
               ("undocumented_dependency_manifests", "UNDOCUMENTED_DEPENDENCY_MANIFEST"),
               ("unknown_commands", "UNKNOWN_COMMAND"), ("version_mismatches", "VERSION_MISMATCH"),
-              ("unindexed", "UNINDEXED"))
+              ("unindexed", "UNINDEXED"), ("broken_anchors", "BROKEN_ANCHOR"))
     if args.json:
         print(json.dumps(result, sort_keys=True))
     else:

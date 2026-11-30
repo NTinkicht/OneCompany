@@ -637,7 +637,7 @@ def initialize_control_plane(
     write_json(target / ".onecompany" / "state.json", INITIAL_STATE)
 
 
-def main() -> int:
+def run() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
     parser.add_argument("--repository")
@@ -675,6 +675,14 @@ def main() -> int:
         initialize_contracts(target)
     print(f"OneCompany bootstrapped into {target}")
     return 0
+
+
+def main() -> int:
+    try:
+        return run()
+    except (ValueError, FileExistsError, OSError) as error:
+        print(f"bootstrap: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

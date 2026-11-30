@@ -103,6 +103,20 @@ class DocsCheckTests(unittest.TestCase):
             found = [raw for kind, raw in docs_check._scan(case["markdown"].expandtabs(4).splitlines())[0] if kind == "h"]
             self.assertEqual(found, case["headings"], repr(case["markdown"]))
 
+    def test_nested_container_keeps_paragraph_open_for_lazy_lines(self):
+        # Codex P2: `> > foo` + lazy `bar` + `===` is all paragraph text inside the nested quote; no heading.
+        self.assertEqual(docs_check.heading_slugs("> > foo\nbar\n===\n"), set())
+        self.assertEqual(docs_check.heading_slugs("- > foo\nbar\n===\n"), set())
+        # positive control: a real Setext underline inside the nested quote does make the heading
+        self.assertEqual(docs_check.heading_slugs("> > foo\n> > ===\n"), {"foo"})
+
+    def test_long_lazy_continuation_scans_in_linear_time(self):
+        import time
+        text = "- item\n" + "lazy line\n" * 3000
+        start = time.perf_counter()
+        docs_check.heading_slugs(text)
+        self.assertLess(time.perf_counter() - start, 2.0)  # quadratic rescans took ~25s at this size
+
     def test_lazy_line_is_never_a_setext_underline_and_real_underline_is_a_control(self):
         slugs = lambda text: docs_check.heading_slugs(text)  # noqa: E731
         self.assertEqual(slugs("> foo\nbar\n===\n"), set())

@@ -145,9 +145,11 @@ def _scan(lines: list[str]):
     """
     events: list[tuple[str, str]] = []
     paragraph: list[str] = []
+    inner_open = False  # a container that just ended left its own paragraph open (lazy continuation may follow)
     i = 0
     while i < len(lines):
         line = lines[i]
+        inner_open = False
         if not line.strip():
             paragraph = []
             i += 1
@@ -198,21 +200,25 @@ def _scan(lines: list[str]):
         if quote or item:
             inner = [line[quote.end():]] if quote else [item[1]]
             i += 1
+            lazy_open = None  # cached open-paragraph state of ``inner``; a lazy line keeps it open, any other line resets it
             while i < len(lines):
                 nxt = lines[i]
                 if quote and (m := QUOTE.match(nxt)):
                     inner.append(nxt[m.end():])
+                    lazy_open = None
                 elif item and (not nxt.strip() or len(nxt) - len(nxt.lstrip(" ")) >= item[0]):
                     if not nxt.strip() and not any(x.strip() for x in inner):
                         break  # an item may begin with at most one blank line
                     inner.append(nxt[item[0]:] if nxt.strip() else "")
-                elif nxt.strip() and _scan(inner)[1] and not _starts_block(nxt):
+                    lazy_open = None
+                elif nxt.strip() and not _starts_block(nxt) and (lazy_open if lazy_open is not None else _scan(inner)[1]):
                     # lazy continuation of the container's open paragraph; it is paragraph text, never a Setext underline
                     inner.append(("\\" if SETEXT.match(nxt) else "") + nxt.lstrip())
+                    lazy_open = True
                 else:
                     break
                 i += 1
-            sub, _ = _scan(inner)
+            sub, inner_open = _scan(inner)
             events += sub
             paragraph = []
             continue
@@ -222,7 +228,7 @@ def _scan(lines: list[str]):
         paragraph.append(line.strip())
         events.append(("t", line))
         i += 1
-    return events, bool(paragraph)
+    return events, bool(paragraph) or inner_open
 
 
 def content_lines(text: str):

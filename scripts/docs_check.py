@@ -98,6 +98,25 @@ CONTAINER = re.compile(r"^(?: {0,3}>[ \t]?| *(?:[-*+]|\d{1,9}[.)])[ \t]+)")
 SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 
 
+def content_lines(text: str):
+    """Yield ``(container depth, line)`` with blockquote/list prefixes stripped once and fenced code removed."""
+    fence = ""
+    for raw in text.splitlines():
+        line, level = raw, 0
+        while (stripped := CONTAINER.sub("", line, count=1)) != line:
+            line, level = stripped, level + 1
+        match = FENCE.match(line)
+        if fence:
+            # a closing fence uses the same character, at least as long, and carries no info text
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
+                fence = ""
+            continue
+        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            fence = match.group(1)
+            continue
+        yield level, line
+
+
 def heading_slugs(text: str) -> set[str]:
     """GitHub-style heading anchors (ATX and Setext); fenced code is skipped, repeats get -1, -2."""
     out: set[str] = set()
@@ -128,49 +147,28 @@ def heading_slugs(text: str) -> set[str]:
         seen[slug] = count
         out.add(candidate)
 
-    fence = ""
-    paragraph = ""
-    for line in text.splitlines():
-        match = FENCE.match(line)
-        if fence:
-            # a closing fence uses the same character, at least as long, and carries no info text
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
-                fence = ""
-            paragraph = ""
-            continue
-        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
-            fence = match.group(1)
-            paragraph = ""
-            continue
-        inner = line
-        while (stripped := CONTAINER.sub("", inner, count=1)) != inner:
-            inner = stripped  # headings may sit inside blockquotes and list items
-        heading = HEADING.match(inner)
+    paragraph: list[str] = []
+    depth = 0
+    for level, line in content_lines(text):
+        heading = HEADING.match(line)
         if heading:
             add(heading.group(1))
-            paragraph = ""
-        elif paragraph and SETEXT.match(line):
-            add(paragraph)
-            paragraph = ""
+            paragraph = []
+        elif paragraph and level == depth and SETEXT.match(line):
+            add(" ".join(paragraph))  # a multi-line paragraph is one heading, soft breaks become spaces
+            paragraph = []
+        elif not line.strip() or (not paragraph and line.startswith(("    ", "\t"))):
+            paragraph = []
         else:
-            paragraph = line.strip() if line.strip() and not line.startswith(("    ", "\t")) else ""
+            if not paragraph:
+                depth = level
+            paragraph.append(line.strip())
     return out
 
 
 def prose(text: str) -> str:
     """Page text without fenced blocks and inline code spans, where link syntax is literal."""
-    kept = []
-    fence = ""
-    for line in text.splitlines():
-        match = FENCE.match(line)
-        if fence:
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
-                fence = ""
-            continue
-        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
-            fence = match.group(1)
-            continue
-        kept.append(line)
+    kept = [line for _, line in content_lines(text)]
     return CODE_SPAN.sub("", "\n".join(kept))
 
 

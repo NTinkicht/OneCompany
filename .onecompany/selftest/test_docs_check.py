@@ -168,6 +168,16 @@ class DocsCheckTests(unittest.TestCase):
             self._anchor_pages(page, f"docs/OTHER.md#{frag}")
             self.assertEqual(self.run_cli().returncode, 1, frag)
 
+    def test_containers_fences_and_multiline_setext(self):
+        page = ("> ```markdown\n> # Example\n> ```\n\n> ## Real quoted\n\n- item\n---\n\nGetting\nStarted\n=====\n\n"
+                "- list text\n  more\n\n> Quote title\n> ===\n")
+        for frag in ("real-quoted", "getting-started", "quote-title"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        for frag in ("example", "started", "item", "list-text-more"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 1, frag)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

@@ -103,6 +103,13 @@ class DocsCheckTests(unittest.TestCase):
             found = [raw for kind, raw in docs_check._scan(case["markdown"].expandtabs(4).splitlines())[0] if kind == "h"]
             self.assertEqual(found, case["headings"], repr(case["markdown"]))
 
+    def test_invalid_reference_definition_keeps_its_inline_link_visible(self):
+        # Codex P2: trailing unquoted text makes this a paragraph, so its inline link must still be validated.
+        self.assertEqual(docs_check.content_lines("[Example]: see [guide](#missing)\n"), ["[Example]: see [guide](#missing)"])
+        # positive control: a valid definition (with a title) is dropped from prose
+        self.assertEqual(docs_check.content_lines('[Example]: https://example.com "Title"\n'), [])
+        self.assertEqual(docs_check.content_lines("[Example]: <#x>\n"), [])
+
     def test_nested_container_keeps_paragraph_open_for_lazy_lines(self):
         # Codex P2: `> > foo` + lazy `bar` + `===` is all paragraph text inside the nested quote; no heading.
         self.assertEqual(docs_check.heading_slugs("> > foo\nbar\n===\n"), set())

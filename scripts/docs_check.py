@@ -98,7 +98,9 @@ SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 THEMATIC = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 QUOTE = re.compile(r"^ {0,3}>[ ]?")
 ITEM = re.compile(r"^( {0,3})([-*+]|\d{1,9}[.)])([ ]*)(.*)$")
-REFDEF = re.compile(r"^ {0,3}\[[^\]]+\]:[ \t]*\S")
+REFDEF = re.compile(  # a complete single-line definition: label, destination, optional title and nothing else
+    r"^ {0,3}\[[^\]]+\]:[ \t]*(?:<[^<>]*>|\S+)(?:[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?[ \t]*$"
+)
 HTML_BLOCK = (  # (start, end or None for a blank-line end, may interrupt a paragraph)
     (re.compile(r"^ {0,3}<(?:script|pre|style|textarea)(?:[ \t>]|$)", re.I), re.compile(r"</(?:script|pre|style|textarea)>", re.I), True),
     (re.compile(r"^ {0,3}<!--"), re.compile(r"-->"), True),

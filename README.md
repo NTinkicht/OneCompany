@@ -37,6 +37,8 @@ python onecompany.py status --live
 
 See [`docs/ONBOARDING.md`](docs/ONBOARDING.md) for new-project, existing-project and template-copy flows.
 
+The full guide map is in [`docs/INDEX.md`](docs/INDEX.md).
+
 ## How CompanyOS works
 
 The canonical end-to-end diagram is in [`docs/COMPANYOS-FLOW.md`](docs/COMPANYOS-FLOW.md).

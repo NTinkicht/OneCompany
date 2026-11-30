@@ -34,6 +34,8 @@ The page honours the browser's forced-colors (high contrast) mode with system co
 With `--journey`, the Discovery screen also lists up to five bounded journey blockers and the Brief screen lists which of the five
 fixed intake answers are still missing. Text is escaped, stripped of control characters and never shown if the input is malformed.
 
+With `--brief-status`, the Brief screen also lists up to five bounded "Blocked" and "Still needed" lines from the summary (blockers first).
+
 With `--ac-coverage`, the Quality screen also shows how many approved acceptance criteria are covered and lists up to five uncovered criterion ids.
 
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,

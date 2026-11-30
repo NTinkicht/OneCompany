@@ -97,7 +97,7 @@ class DocsCheckTests(unittest.TestCase):
     def test_commonmark_heading_corpus(self):
         # Fixtures follow the CommonMark spec sections on ATX/Setext headings, fences, blockquotes, list items,
         # lazy continuation and HTML blocks; expected heading texts were cross-checked against a reference parser.
-        corpus = json.loads((Path(__file__).parent / "fixtures" / "commonmark_headings.json").read_text())
+        corpus = json.loads((Path(__file__).parent / "corpora" / "commonmark_headings.json").read_text())
         self.assertGreaterEqual(len(corpus), 90)
         for case in corpus:
             found = [raw for kind, raw in docs_check._scan(case["markdown"].expandtabs(4).splitlines())[0] if kind == "h"]

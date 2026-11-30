@@ -6,6 +6,8 @@ accessible, responsive, no-JavaScript page styled from `.onecompany/ui/design-to
 It only **reads** saved output from other OneCompany commands. It never runs them,
 never approves anything, never qualifies an actor and never deploys.
 
+The page honours the browser's forced-colors (high contrast) mode with system colours for borders, links and the focus ring, and uses no animation.
+
 ## Quick start
 
 1. Render once to a file: `python onecompany.py guided-app --out guided.html`

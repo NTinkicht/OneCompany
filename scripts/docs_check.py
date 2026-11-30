@@ -91,6 +91,7 @@ CODE_SPAN = re.compile(r"(`+)(?:.+?)\1", re.S)
 
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CONTAINER = re.compile(r"^(?: {0,3}>[ \t]?| *(?:[-*+]|\d{1,9}[.)])[ \t]+)")
 SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 
 
@@ -127,7 +128,10 @@ def heading_slugs(text: str) -> set[str]:
             fence = match.group(1)
             paragraph = ""
             continue
-        heading = HEADING.match(line)
+        inner = line
+        while (stripped := CONTAINER.sub("", inner, count=1)) != inner:
+            inner = stripped  # headings may sit inside blockquotes and list items
+        heading = HEADING.match(inner)
         if heading:
             add(heading.group(1))
             paragraph = ""

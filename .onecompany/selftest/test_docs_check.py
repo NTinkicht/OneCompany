@@ -138,6 +138,14 @@ class DocsCheckTests(unittest.TestCase):
         self._anchor_pages("# A\n# A\n# A-1\n# A\n", "docs/OTHER.md#a-3")
         self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
 
+    def test_headings_inside_blockquote_and_list_are_anchors(self):
+        page = "> ## Quoted heading\n\n- ## Listed heading\n1. ### Numbered heading\n- plain item\n"
+        for frag in ("quoted-heading", "listed-heading", "numbered-heading"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        self._anchor_pages(page, "docs/OTHER.md#plain-item")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

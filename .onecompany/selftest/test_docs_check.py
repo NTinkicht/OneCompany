@@ -275,6 +275,19 @@ class DocsCheckTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(json.loads(r.stdout)["required_missing"], ["docs/FAQ.md"])
 
+    def test_missing_support_page_is_required_and_reported(self):
+        self.assertIn("docs/SUPPORT.md", docs_check.REQUIRED)
+        (self.tmp / "docs" / "SUPPORT.md").unlink()
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["required_missing"], ["docs/SUPPORT.md"])
+
+    def test_real_support_page_is_indexed_and_states_the_help_contract(self):
+        text = (ROOT / "docs" / "SUPPORT.md").read_text()
+        for needle in ("VERSION", "python onecompany.py doctor", "CHANGELOG.md", "no paid service", "SECURITY.md"):
+            self.assertIn(needle, text)
+        self.assertIn("(SUPPORT.md)", (ROOT / "docs" / "INDEX.md").read_text())
+
     def test_broken_link_fails_but_external_and_anchor_pass(self):
         self.readme.write_text(self.readme.read_text() + "[x](docs/GONE.md) [y](https://example.com/a) [z](#top) [ok](docs/FAQ.md#q)\n")
         out = json.loads(self.run_cli("--json").stdout)

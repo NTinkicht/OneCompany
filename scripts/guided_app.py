@@ -280,7 +280,10 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
     if mission_truth:
         statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(mission_truth), "mission-truth"))}
     if ac_coverage:
-        statuses = {**statuses, **statuses_from_ac_coverage(read_json_file(Path(ac_coverage), "ac-coverage"))}
+        report = read_json_file(Path(ac_coverage), "ac-coverage")
+        statuses = {**statuses, **statuses_from_ac_coverage(report)}
+        if details is not None:
+            details.update(details_from_ac_coverage(report))
     if team:
         statuses = {**statuses, **statuses_from_team(read_json_file(Path(team), "team"))}
     if brief_status:
@@ -324,6 +327,16 @@ def statuses_from_ac_coverage(data: object) -> dict[str, str]:
     if covered + len(data["uncovered"]) != approved:
         raise ValueError("ac-coverage: inconsistent counts")
     return {"quality": "ready"} if approved else {}
+
+
+def details_from_ac_coverage(data: object) -> dict[str, list[str]]:
+    """Quality reasons from a report that statuses_from_ac_coverage already accepted: counts and bounded uncovered ids."""
+    if not isinstance(data, dict) or not data.get("approved"):
+        return {}
+    lines = [f"Covered {data['covered']} of {data['approved']} approved acceptance criteria"]
+    clean = [" ".join("".join(c if c.isprintable() else " " for c in i).split())[:MAX_DETAIL_CHARS] for i in data["uncovered"]]
+    lines += [f"Not covered: {i}" for i in [c for c in clean if c][:MAX_DETAIL_ITEMS]]
+    return {"quality": lines}
 
 
 def statuses_from_team(data: object) -> dict[str, str]:

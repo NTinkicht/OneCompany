@@ -160,6 +160,42 @@ class GraphCheckTests(unittest.TestCase):
         bad = nodes() + [node("w1", "wu", "a")]
         self.assert_unverifiable(base(nodes=bad))
 
+    def reconciled(self):
+        ns = nodes()
+        for n in ns:
+            if n["id"] in ("w1", "w2", "w3"):
+                n.update(status="done", issue=5, pr=6, test="tests/test_x.py")
+        return ns
+
+    def test_done_work_unit_without_evidence_is_unreconciled(self):
+        self.assertEqual(self.run_cli(base(nodes=self.reconciled())).returncode, 0)  # positive control
+        for missing in ("issue", "pr", "test"):
+            ns = self.reconciled()
+            del ns[4][missing]
+            r = self.run_cli(base(nodes=ns))
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn(f"UNRECONCILED_DONE w1 is done but has no {missing}", r.stdout)
+        ns = self.reconciled()
+        for n in ns[4:]:
+            n["status"] = "in_progress"
+        del ns[4]["pr"]
+        self.assertEqual(self.run_cli(base(nodes=ns)).returncode, 0)  # only done needs evidence
+
+    def test_done_before_dependency_fails(self):
+        ns = self.reconciled()
+        ns[4]["status"] = "in_progress"
+        r = self.run_cli(base(nodes=ns))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("DONE_BEFORE_DEPENDENCY w2 is done but depends on w1", r.stdout)
+        self.assertNotIn("UNRECONCILED_DONE", r.stdout)
+
+    def test_malformed_evidence_fields_are_unverifiable(self):
+        for field, value in (("status", "finished"), ("status", 1), ("issue", 0), ("pr", True),
+                             ("pr", "6"), ("test", " "), ("test", 3)):
+            ns = self.reconciled()
+            ns[4][field] = value
+            self.assert_unverifiable(base(nodes=ns))
+
 
 if __name__ == "__main__":
     unittest.main()

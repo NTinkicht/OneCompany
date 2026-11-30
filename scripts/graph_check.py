@@ -19,6 +19,7 @@ from pathlib import Path
 HEX40 = re.compile(r"[0-9a-fA-F]{40}")
 PARENT = {"feature": "objective", "requirement": "feature", "ac": "requirement", "wu": "ac"}
 PRIORITIES = ("P0", "P1", "P2", "P3")
+STATUSES = ("planned", "in_progress", "done")
 NEEDS_CHILD = {"objective": "feature", "feature": "requirement", "requirement": "ac", "ac": "wu"}
 
 
@@ -72,6 +73,15 @@ def load_report(path: Path) -> dict:
         pri = n.get("priority")
         if pri is not None and (not isinstance(pri, str) or pri not in PRIORITIES):
             raise ValueError(f"{n['id']} priority must be one of {'/'.join(PRIORITIES)}")
+        status = n.get("status")
+        if status is not None and (not isinstance(status, str) or status not in STATUSES):
+            raise ValueError(f"{n['id']} status must be one of {'/'.join(STATUSES)}")
+        for ref in ("issue", "pr"):
+            val = n.get(ref)
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val < 1):
+                raise ValueError(f"{n['id']} {ref} must be a positive integer")
+        if n.get("test") is not None and not _name(n["test"]):
+            raise ValueError(f"{n['id']} test must be a non-empty string")
     return data
 
 
@@ -177,6 +187,16 @@ def evaluate(report: dict) -> dict:
             dep_pri = nodes[d].get("priority")
             if pri and dep_pri and PRIORITIES.index(dep_pri) > PRIORITIES.index(pri):
                 problems.append(f"PRIORITY_INVERSION {i} ({pri}) depends on {d} ({dep_pri})")
+    for i in sorted(nodes):
+        n = nodes[i]
+        if n["kind"] == "wu" and n.get("status") == "done":
+            missing = [k for k in ("issue", "pr", "test") if n.get(k) is None]
+            if missing:
+                problems.append(f"UNRECONCILED_DONE {i} is done but has no {'/'.join(missing)}")
+        if n.get("status") == "done":
+            for d in deps[i]:
+                if nodes[d].get("status") != "done":
+                    problems.append(f"DONE_BEFORE_DEPENDENCY {i} is done but depends on {d} which is not done")
     path: list[str] = []
     best: dict[str, tuple[int, list[str]]] = {}
     for i in _topological(deps, blocked):

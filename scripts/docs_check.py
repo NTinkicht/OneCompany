@@ -18,6 +18,7 @@ Exit 0 clean, 1 findings, 2 unable to verify.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import re
 import sys
@@ -84,8 +85,9 @@ def broken_links(root: Path, rels: list[str]) -> list[str]:
     return out
 
 
-HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$")
-INLINE_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+INLINE_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+HTML_TAG = re.compile(r"</?[A-Za-z][^<>]*>")
 EMPHASIS = re.compile(r"(?<![\w\\])(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
 CODE_SPAN = re.compile(r"(`+)(?:.+?)\1", re.S)
 
@@ -103,7 +105,7 @@ def heading_slugs(text: str) -> set[str]:
     def add(raw: str) -> None:
         parts = re.split(r"(`[^`]*`)", raw)
         # emphasis markers go, literal underscores in identifiers and code spans stay
-        text = "".join(part.replace("`", "") if part.startswith("`") else EMPHASIS.sub(r"\2", INLINE_LINK.sub(r"\1", part))
+        text = "".join(part.replace("`", "") if part.startswith("`") else EMPHASIS.sub(r"\2", html.unescape(HTML_TAG.sub("", INLINE_LINK.sub(r"\1", part))))
                        for part in parts)
         slug = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
         count = seen.get(slug, 0)

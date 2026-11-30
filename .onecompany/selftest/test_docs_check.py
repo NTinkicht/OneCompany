@@ -146,6 +146,16 @@ class DocsCheckTests(unittest.TestCase):
         self._anchor_pages(page, "docs/OTHER.md#plain-item")
         self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
 
+    def test_rendered_heading_text_drives_the_anchor(self):
+        page = ("# Use <em>optional</em> features\n# Caf&eacute; &#233;t&#xE9;\n# See [the docs](INDEX.md) and ![logo](INDEX.md)\n"
+                "## Closed ##\n## C#\n")
+        for frag in ("use-optional-features", "caf%C3%A9-%C3%A9t%C3%A9", "see-the-docs-and-logo", "closed", "c"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        for frag in ("use-emoptionalem-features", "closed-", "c-"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 1, frag)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

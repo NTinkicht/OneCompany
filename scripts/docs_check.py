@@ -99,22 +99,35 @@ SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 
 
 def content_lines(text: str):
-    """Yield ``(container depth, line)`` with blockquote/list prefixes stripped once and fenced code removed."""
+    """Yield ``(container depth, line)`` with blockquote/list prefixes stripped once and fenced code removed.
+
+    A skipped fenced block leaves one blank line so it still separates paragraphs, and a fence opened
+    inside a blockquote ends when the quote does.
+    """
     fence = ""
+    fence_quotes = 0
     for raw in text.splitlines():
-        line, level = raw, 0
+        line, level, quotes = raw, 0, 0
         while (stripped := CONTAINER.sub("", line, count=1)) != line:
+            quotes += line.lstrip().startswith(">")
             line, level = stripped, level + 1
+        if fence and quotes < fence_quotes:
+            fence = ""
+            yield 0, ""
         match = FENCE.match(line)
         if fence:
             # a closing fence uses the same character, at least as long, and carries no info text
             if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
                 fence = ""
+                yield 0, ""
             continue
         if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
-            fence = match.group(1)
+            fence, fence_quotes = match.group(1), quotes
+            yield 0, ""
             continue
         yield level, line
+    if fence:
+        yield 0, ""
 
 
 def heading_slugs(text: str) -> set[str]:

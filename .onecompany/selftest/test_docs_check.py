@@ -178,6 +178,17 @@ class DocsCheckTests(unittest.TestCase):
             self._anchor_pages(page, f"docs/OTHER.md#{frag}")
             self.assertEqual(self.run_cli().returncode, 1, frag)
 
+    def test_fence_boundaries_separate_paragraphs_and_end_with_their_quote(self):
+        self._anchor_pages("Intro\n```text\nexample\n```\nTitle\n=====\n", "docs/OTHER.md#title")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("Intro\n```text\nexample\n```\nTitle\n=====\n", "docs/OTHER.md#intro-title")
+        self.assertEqual(self.run_cli().returncode, 1)
+        page = "> ```text\n> example\n\n# Actual\n"
+        self._anchor_pages(page, "docs/OTHER.md#actual")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("> ```text\n> # Inside\n> more\n", "docs/OTHER.md#inside")
+        self.assertEqual(self.run_cli().returncode, 1)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

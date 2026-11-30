@@ -21,6 +21,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from design_tokens_check import check_tokens, contrast  # noqa: E402
 TOKENS = ROOT / ".onecompany" / "ui" / "design-tokens.json"
 SCREENS = (
     ("welcome", "Welcome", "Start a new product or adopt an existing repository.", "start"),
@@ -161,6 +163,13 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
     if isinstance(target, bool) or not isinstance(target, int) or target < 24:
         raise ValueError("design tokens: min_target_px must be an integer >= 24")
     light, dark = theme_vars(data, "light"), theme_vars(data, "dark")
+    _, problems = check_tokens(data)
+    for theme in ("light", "dark"):  # links are drawn in the action colour on the page background
+        by_name = {p["name"]: p for p in data["themes"][theme]["pairs"]}
+        if contrast(by_name["action-label"]["bg"], by_name["text-on-surface"]["bg"]) < 4.5:
+            problems.append(f"{theme}: link colour (action-label bg) has contrast < 4.5 on the page background")
+    if problems:
+        raise ValueError("design tokens: refused, accessibility gate failed: " + "; ".join(problems[:3]))
     nav = "".join(f'<li><a href="#{k}">{html.escape(t)}</a></li>' for k, t, _, _ in SCREENS)
     sections = []
     for key, title, blurb, cmd in SCREENS:

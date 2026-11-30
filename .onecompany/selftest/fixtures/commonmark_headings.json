@@ -1,0 +1,540 @@
+[
+ {
+  "markdown": "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n",
+  "headings": [
+   "foo",
+   "foo",
+   "foo",
+   "foo",
+   "foo",
+   "foo"
+  ]
+ },
+ {
+  "markdown": "####### foo\n",
+  "headings": []
+ },
+ {
+  "markdown": "#5 bolt\n\n#hashtag\n",
+  "headings": []
+ },
+ {
+  "markdown": "\\## foo\n",
+  "headings": []
+ },
+ {
+  "markdown": "# foo *bar* \\*baz\\*\n",
+  "headings": [
+   "foo *bar* \\*baz\\*"
+  ]
+ },
+ {
+  "markdown": "#                  foo                     \n",
+  "headings": [
+   "foo"
+  ]
+ },
+ {
+  "markdown": " ### foo\n  ## foo\n   # foo\n",
+  "headings": [
+   "foo",
+   "foo",
+   "foo"
+  ]
+ },
+ {
+  "markdown": "    # foo\n",
+  "headings": []
+ },
+ {
+  "markdown": "foo\n    # bar\n",
+  "headings": []
+ },
+ {
+  "markdown": "## foo ##\n  ###   bar    ###\n",
+  "headings": [
+   "foo",
+   "bar"
+  ]
+ },
+ {
+  "markdown": "# foo ##################################\n##### foo ##\n",
+  "headings": [
+   "foo",
+   "foo"
+  ]
+ },
+ {
+  "markdown": "### foo ###     \n",
+  "headings": [
+   "foo"
+  ]
+ },
+ {
+  "markdown": "### foo ### b\n",
+  "headings": [
+   "foo ### b"
+  ]
+ },
+ {
+  "markdown": "# foo#\n",
+  "headings": [
+   "foo#"
+  ]
+ },
+ {
+  "markdown": "### foo \\###\n## foo #\\##\n# foo \\#\n",
+  "headings": [
+   "foo \\###",
+   "foo #\\##",
+   "foo \\#"
+  ]
+ },
+ {
+  "markdown": "****\n## foo\n****\n",
+  "headings": [
+   "foo"
+  ]
+ },
+ {
+  "markdown": "Foo bar\n# baz\nBar foo\n",
+  "headings": [
+   "baz"
+  ]
+ },
+ {
+  "markdown": "## \n#\n### ###\n",
+  "headings": [
+   "",
+   "",
+   ""
+  ]
+ },
+ {
+  "markdown": "Foo *bar*\n=========\n\nFoo *bar*\n---------\n",
+  "headings": [
+   "Foo *bar*",
+   "Foo *bar*"
+  ]
+ },
+ {
+  "markdown": "Foo *bar\nbaz*\n====\n",
+  "headings": [
+   "Foo *bar baz*"
+  ]
+ },
+ {
+  "markdown": "  Foo *bar\nbaz*\t\n====\n",
+  "headings": [
+   "Foo *bar baz*"
+  ]
+ },
+ {
+  "markdown": "Foo\n-------------------------\n\nFoo\n=\n",
+  "headings": [
+   "Foo",
+   "Foo"
+  ]
+ },
+ {
+  "markdown": "   Foo\n---\n\n  Foo\n-----\n\n  Foo\n  ===\n",
+  "headings": [
+   "Foo",
+   "Foo",
+   "Foo"
+  ]
+ },
+ {
+  "markdown": "    Foo\n    ---\n\n    Foo\n---\n",
+  "headings": []
+ },
+ {
+  "markdown": "Foo\n   ----      \n",
+  "headings": [
+   "Foo"
+  ]
+ },
+ {
+  "markdown": "Foo\n    ---\n",
+  "headings": []
+ },
+ {
+  "markdown": "Foo\n= =\n\nFoo\n--- -\n",
+  "headings": []
+ },
+ {
+  "markdown": "Foo  \n-----\n",
+  "headings": [
+   "Foo"
+  ]
+ },
+ {
+  "markdown": "Foo\\\n----\n",
+  "headings": [
+   "Foo\\"
+  ]
+ },
+ {
+  "markdown": "`Foo\n----\n`\n\n<a title=\"a lot\n---\nof dashes\"/>\n",
+  "headings": [
+   "`Foo",
+   "<a title=\"a lot"
+  ]
+ },
+ {
+  "markdown": "> Foo\n---\n",
+  "headings": []
+ },
+ {
+  "markdown": "> foo\nbar\n===\n",
+  "headings": []
+ },
+ {
+  "markdown": "- Foo\n---\n",
+  "headings": []
+ },
+ {
+  "markdown": "Foo\nBar\n---\n",
+  "headings": [
+   "Foo Bar"
+  ]
+ },
+ {
+  "markdown": "---\nFoo\n---\nBar\n---\nBaz\n",
+  "headings": [
+   "Foo",
+   "Bar"
+  ]
+ },
+ {
+  "markdown": "\n====\n",
+  "headings": []
+ },
+ {
+  "markdown": "---\n---\n",
+  "headings": []
+ },
+ {
+  "markdown": "- foo\n-----\n",
+  "headings": []
+ },
+ {
+  "markdown": "    foo\n---\n",
+  "headings": []
+ },
+ {
+  "markdown": "> foo\n-----\n",
+  "headings": []
+ },
+ {
+  "markdown": "\\> foo\n------\n",
+  "headings": [
+   "\\> foo"
+  ]
+ },
+ {
+  "markdown": "Foo\n\nbar\n---\nbaz\n",
+  "headings": [
+   "bar"
+  ]
+ },
+ {
+  "markdown": "Foo\nbar\n\n---\n\nbaz\n",
+  "headings": []
+ },
+ {
+  "markdown": "Foo\nbar\n* * *\nbaz\n",
+  "headings": []
+ },
+ {
+  "markdown": "Foo\nbar\n\\---\nbaz\n",
+  "headings": []
+ },
+ {
+  "markdown": "```\n# not\n```\n# yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "~~~\n# not\n~~~\n# yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "````\n```\n# not\n````\n# yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "```\n# unclosed\n",
+  "headings": []
+ },
+ {
+  "markdown": "> ```\n> # not\n> ```\n> # yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "> ```\n> # not\n# yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "- ```\n  # not\n  ```\n  # yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "1. # a\n2. b\n   ===\n",
+  "headings": [
+   "a",
+   "b"
+  ]
+ },
+ {
+  "markdown": "- a\n  b\n  ---\n",
+  "headings": [
+   "a b"
+  ]
+ },
+ {
+  "markdown": "- a\n  ---\n- b\n",
+  "headings": [
+   "a"
+  ]
+ },
+ {
+  "markdown": "> a\n> b\n> ---\n",
+  "headings": [
+   "a b"
+  ]
+ },
+ {
+  "markdown": "> a\nb\n---\n",
+  "headings": []
+ },
+ {
+  "markdown": "- a\nb\n===\n",
+  "headings": []
+ },
+ {
+  "markdown": "> > # deep\n",
+  "headings": [
+   "deep"
+  ]
+ },
+ {
+  "markdown": "- > # q\n",
+  "headings": [
+   "q"
+  ]
+ },
+ {
+  "markdown": "1) # x\n",
+  "headings": [
+   "x"
+  ]
+ },
+ {
+  "markdown": "- # a\n\n  # b\n",
+  "headings": [
+   "a",
+   "b"
+  ]
+ },
+ {
+  "markdown": "-\n  # a\n",
+  "headings": [
+   "a"
+  ]
+ },
+ {
+  "markdown": "-\n\n  # a\n",
+  "headings": [
+   "a"
+  ]
+ },
+ {
+  "markdown": "- a\n\n  b\n  ===\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": "<div>\n# not\n</div>\n# yes\n",
+  "headings": []
+ },
+ {
+  "markdown": "<!--\n# not\n-->\n# yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "<pre>\n# not\n</pre>\n# yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "<div>\n\n# yes\n",
+  "headings": [
+   "yes"
+  ]
+ },
+ {
+  "markdown": "text\n<div>\n# x\n",
+  "headings": []
+ },
+ {
+  "markdown": "<span>\n# y\n",
+  "headings": []
+ },
+ {
+  "markdown": "Foo\n<span>\n===\n",
+  "headings": [
+   "Foo <span>"
+  ]
+ },
+ {
+  "markdown": "1. a\n   # b\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": "10. a\n    # b\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": "- a\n # not child\n",
+  "headings": [
+   "not child"
+  ]
+ },
+ {
+  "markdown": "- a\n # b\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": "- a\n    # b\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": "para\n- # b\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": "para\n2. x\n===\n",
+  "headings": [
+   "para 2. x"
+  ]
+ },
+ {
+  "markdown": "para\n1. x\n===\n",
+  "headings": []
+ },
+ {
+  "markdown": "para\n-\n",
+  "headings": [
+   "para"
+  ]
+ },
+ {
+  "markdown": "[foo]: /url\n===\n",
+  "headings": []
+ },
+ {
+  "markdown": "[foo]: /url\nbar\n===\n",
+  "headings": [
+   "bar"
+  ]
+ },
+ {
+  "markdown": "# a\n# a\n# a-1\n",
+  "headings": [
+   "a",
+   "a",
+   "a-1"
+  ]
+ },
+ {
+  "markdown": "\tfoo\n# x\n",
+  "headings": [
+   "x"
+  ]
+ },
+ {
+  "markdown": "- a\n\t# b\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": "> a\n>\n> # b\n",
+  "headings": [
+   "b"
+  ]
+ },
+ {
+  "markdown": ">    # not\n",
+  "headings": [
+   "not"
+  ]
+ },
+ {
+  "markdown": "> # x\n>\n# y\n",
+  "headings": [
+   "x",
+   "y"
+  ]
+ },
+ {
+  "markdown": "- a\n\n# top\n",
+  "headings": [
+   "top"
+  ]
+ },
+ {
+  "markdown": "* * *\n# x\n",
+  "headings": [
+   "x"
+  ]
+ },
+ {
+  "markdown": "_ _ _\n# x\n",
+  "headings": [
+   "x"
+  ]
+ },
+ {
+  "markdown": "Foo\n***\n",
+  "headings": []
+ },
+ {
+  "markdown": "- - -\n# a\n",
+  "headings": [
+   "a"
+  ]
+ },
+ {
+  "markdown": "- a\n- - -\n# h\n",
+  "headings": [
+   "h"
+  ]
+ }
+]

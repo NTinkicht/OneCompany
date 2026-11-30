@@ -85,7 +85,6 @@ def broken_links(root: Path, rels: list[str]) -> list[str]:
     return out
 
 
-HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 INLINE_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 HTML_TAG = re.compile(r"</?[A-Za-z][^<>]*>")
 EMPHASIS = re.compile(r"(?<![\w\\])(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
@@ -94,48 +93,150 @@ CODE_SPAN = re.compile(r"(`+)(?:.+?)\1", re.S)
 
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-CONTAINER = re.compile(r"^(?: {0,3}>[ \t]?| *(?:[-*+]|\d{1,9}[.)])[ \t]+)")
+ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
 SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+THEMATIC = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+QUOTE = re.compile(r"^ {0,3}>[ ]?")
+ITEM = re.compile(r"^( {0,3})([-*+]|\d{1,9}[.)])([ ]*)(.*)$")
+REFDEF = re.compile(r"^ {0,3}\[[^\]]+\]:[ \t]*\S")
+HTML_BLOCK = (  # (start, end or None for a blank-line end, may interrupt a paragraph)
+    (re.compile(r"^ {0,3}<(?:script|pre|style|textarea)(?:[ \t>]|$)", re.I), re.compile(r"</(?:script|pre|style|textarea)>", re.I), True),
+    (re.compile(r"^ {0,3}<!--"), re.compile(r"-->"), True),
+    (re.compile(r"^ {0,3}<\?"), re.compile(r"\?>"), True),
+    (re.compile(r"^ {0,3}<![A-Za-z]"), re.compile(r">"), True),
+    (re.compile(r"^ {0,3}<!\[CDATA\["), re.compile(r"\]\]>"), True),
+    (re.compile(r"^ {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|"
+                r"dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|"
+                r"iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|"
+                r"table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t]|/?>|$)", re.I), None, True),
+    (re.compile(r"^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w:.-]*(?:\s*=\s*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*\s*/?>"
+                r"|</[A-Za-z][A-Za-z0-9-]*\s*>)[ \t]*$"), None, False),
+)
+
+
+def _item_start(line: str, in_paragraph: bool):
+    """Return ``(content indent, first-line content)`` when ``line`` opens a list item that may start here."""
+    match = ITEM.match(line)
+    if not match:
+        return None
+    indent, marker, gap, rest = match.groups()
+    if rest and not gap:
+        return None  # the marker must be followed by a space or end the line
+    if in_paragraph and (not rest.strip() or (marker[0].isdigit() and int(marker[:-1]) != 1)):
+        return None  # only a non-empty bullet or an ordered item numbered 1 interrupts a paragraph
+    if len(gap) > 4 or not rest.strip():
+        return len(indent) + len(marker) + 1, rest.strip() and (gap[1:] + rest)
+    return len(indent) + len(marker) + len(gap), rest
+
+
+def _starts_block(line: str) -> bool:
+    """A line that begins a block which ends an open paragraph and so is never a lazy continuation."""
+    return bool(FENCE.match(line) and not (line.lstrip()[0] == "`" and "`" in FENCE.match(line).group(2))
+                or ATX.match(line) or THEMATIC.match(line) or QUOTE.match(line)
+                or _item_start(line, True) or any(s.match(line) for s, _, interrupts in HTML_BLOCK if interrupts))
+
+
+def _scan(lines: list[str]):
+    """CommonMark block scan: ``(events, paragraph_open)``; events are ``("h", raw heading text)`` and ``("t", prose line)``.
+
+    Containers (blockquotes, list items) are stripped one level at a time and scanned recursively, with lazy
+    continuation lines, so fences, Setext underlines and ATX headings are judged inside their own container.
+    Fenced, indented and HTML-block lines are not prose-and-anchor text.
+    """
+    events: list[tuple[str, str]] = []
+    paragraph: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            paragraph = []
+            i += 1
+            continue
+        if not paragraph and re.match(r" {4}", line):  # indented code
+            i += 1
+            continue
+        fence = FENCE.match(line)
+        if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
+            paragraph = []
+            mark = fence.group(1)
+            i += 1
+            while i < len(lines):
+                close = FENCE.match(lines[i])
+                i += 1
+                if close and close.group(1)[0] == mark[0] and len(close.group(1)) >= len(mark) and not close.group(2).strip():
+                    break
+            continue
+        atx = ATX.match(line)
+        if atx:
+            body = re.sub(r"(?:^|[ \t]+)#+$", "", atx.group(2) or "")
+            events += [("h", body.strip()), ("t", line)]
+            paragraph = []
+            i += 1
+            continue
+        underline = SETEXT.match(line)
+        if paragraph and underline:
+            events.append(("h", " ".join(paragraph)))
+            paragraph = []
+            i += 1
+            continue
+        if THEMATIC.match(line):
+            paragraph = []
+            i += 1
+            continue
+        html_rule = next((rule for rule in HTML_BLOCK if rule[0].match(line) and (rule[2] or not paragraph)), None)
+        if html_rule:
+            paragraph = []
+            _, end, _ = html_rule
+            while i < len(lines) and (end is None and lines[i].strip() or end is not None):
+                done = end is not None and end.search(lines[i])
+                i += 1
+                if done:
+                    break
+            continue
+        quote = QUOTE.match(line)
+        item = None if quote else _item_start(line, bool(paragraph))
+        if quote or item:
+            inner = [line[quote.end():]] if quote else [item[1]]
+            i += 1
+            while i < len(lines):
+                nxt = lines[i]
+                if quote and (m := QUOTE.match(nxt)):
+                    inner.append(nxt[m.end():])
+                elif item and (not nxt.strip() or len(nxt) - len(nxt.lstrip(" ")) >= item[0]):
+                    if not nxt.strip() and not any(x.strip() for x in inner):
+                        break  # an item may begin with at most one blank line
+                    inner.append(nxt[item[0]:] if nxt.strip() else "")
+                elif nxt.strip() and _scan(inner)[1] and not _starts_block(nxt):
+                    # lazy continuation of the container's open paragraph; it is paragraph text, never a Setext underline
+                    inner.append(("\\" if SETEXT.match(nxt) else "") + nxt.lstrip())
+                else:
+                    break
+                i += 1
+            sub, _ = _scan(inner)
+            events += sub
+            paragraph = []
+            continue
+        if REFDEF.match(line) and not paragraph:
+            i += 1
+            continue
+        paragraph.append(line.strip())
+        events.append(("t", line))
+        i += 1
+    return events, bool(paragraph)
 
 
 def content_lines(text: str):
-    """Yield ``(container depth, line)`` with blockquote/list prefixes stripped once and fenced code removed.
-
-    A skipped fenced block leaves one blank line so it still separates paragraphs, and a fence opened
-    inside a blockquote ends when the quote does.
-    """
-    fence = ""
-    fence_quotes = 0
-    for raw in text.splitlines():
-        line, level, quotes = raw, 0, 0
-        while (stripped := CONTAINER.sub("", line, count=1)) != line:
-            quotes += line.lstrip().startswith(">")
-            line, level = stripped, level + 1
-        if fence and quotes < fence_quotes:
-            fence = ""
-            yield 0, ""
-        match = FENCE.match(line)
-        if fence:
-            # a closing fence uses the same character, at least as long, and carries no info text
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
-                fence = ""
-                yield 0, ""
-            continue
-        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
-            fence, fence_quotes = match.group(1), quotes
-            yield 0, ""
-            continue
-        yield level, line
-    if fence:
-        yield 0, ""
+    """Prose lines (code and HTML blocks removed, container prefixes stripped); kept for the link scanners."""
+    return [body for kind, body in _scan(text.expandtabs(4).splitlines())[0] if kind == "t"]
 
 
 def heading_slugs(text: str) -> set[str]:
-    """GitHub-style heading anchors (ATX and Setext); fenced code is skipped, repeats get -1, -2."""
+    """GitHub-style heading anchors (ATX and Setext) from the CommonMark block scan; repeats get -1, -2."""
     out: set[str] = set()
     seen: dict[str, int] = {}
-
-    def add(raw: str) -> None:
+    for kind, raw in _scan(text.expandtabs(4).splitlines())[0]:
+        if kind != "h":
+            continue
         # one ordered pass: code spans are protected first (literal content), then links and images
         # collapse to their labels, then tags/entities/emphasis apply to the remaining prose
         codes: list[str] = []
@@ -145,13 +246,13 @@ def heading_slugs(text: str) -> set[str]:
             if len(body) > 1 and body[0] == " " == body[-1] and body.strip():
                 body = body[1:-1]
             codes.append(body)
-            return f"\ue000{len(codes) - 1}\ue001"
+            return f"{len(codes) - 1}"
 
-        text = CODE_RUN.sub(protect, raw)
-        text = INLINE_LINK.sub(r"\1", text)
-        text = EMPHASIS.sub(r"\2", html.unescape(HTML_TAG.sub("", text)))
-        text = re.sub("\ue000(\\d+)\ue001", lambda m: codes[int(m.group(1))], text)
-        slug = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+        label = CODE_RUN.sub(protect, raw)
+        label = INLINE_LINK.sub(r"\1", label)
+        label = EMPHASIS.sub(r"\2", html.unescape(HTML_TAG.sub("", label)))
+        label = re.sub("(\\d+)", lambda m: codes[int(m.group(1))], label)
+        slug = re.sub(r"[^\w\- ]", "", label.lower()).replace(" ", "-")
         count = seen.get(slug, 0)
         candidate = slug
         while candidate in out:  # A, A, A-1 -> a, a-1, a-1-1
@@ -159,30 +260,12 @@ def heading_slugs(text: str) -> set[str]:
             candidate = f"{slug}-{count}"
         seen[slug] = count
         out.add(candidate)
-
-    paragraph: list[str] = []
-    depth = 0
-    for level, line in content_lines(text):
-        heading = HEADING.match(line)
-        if heading:
-            add(heading.group(1))
-            paragraph = []
-        elif paragraph and level == depth and SETEXT.match(line):
-            add(" ".join(paragraph))  # a multi-line paragraph is one heading, soft breaks become spaces
-            paragraph = []
-        elif not line.strip() or (not paragraph and line.startswith(("    ", "\t"))):
-            paragraph = []
-        else:
-            if not paragraph:
-                depth = level
-            paragraph.append(line.strip())
     return out
 
 
 def prose(text: str) -> str:
-    """Page text without fenced blocks and inline code spans, where link syntax is literal."""
-    kept = [line for _, line in content_lines(text)]
-    return CODE_SPAN.sub("", "\n".join(kept))
+    """Page text without code and HTML blocks and inline code spans, where link syntax is literal."""
+    return CODE_SPAN.sub("", "\n".join(content_lines(text)))
 
 
 def broken_anchors(root: Path, rels: list[str]) -> list[str]:

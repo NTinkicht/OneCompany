@@ -31,6 +31,9 @@ The page honours the browser's forced-colors (high contrast) mode with system co
 
 `<git-sha>` is the exact revision being previewed and `<running-preview-url>` is the localhost URL it is served on. `<cache-file>` and `<live-observation-file>` are the saved mission cache and live observation files that `mission_truth.py` requires.
 
+With `--journey`, the Discovery screen also lists up to five bounded journey blockers and the Brief screen lists which of the five
+fixed intake answers are still missing. Text is escaped, stripped of control characters and never shown if the input is malformed.
+
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
 (default 8765) configure `--serve`.

@@ -156,6 +156,18 @@ class DocsCheckTests(unittest.TestCase):
             self._anchor_pages(page, f"docs/OTHER.md#{frag}")
             self.assertEqual(self.run_cli().returncode, 1, frag)
 
+    def test_heading_pipeline_ordering(self):
+        page = ("# Use [`foo`](INDEX.md)\n# The `a_b <i>x</i> [y](INDEX.md)` call\n# _[Linked](INDEX.md)_ emphasis\n"
+                "# Mix **bold** and `code_x`\n")
+        good = ("use-foo", "the-a_b-ixi-yindexmd-call", "linked-emphasis", "mix-bold-and-code_x")
+        bad = ("use-foo-indexmd", "the-a_b-x-y-call", "_linked_-emphasis", "mix-bold-and-codex")
+        for frag in good:
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        for frag in bad:
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 1, frag)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

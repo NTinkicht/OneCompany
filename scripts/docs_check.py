@@ -89,6 +89,7 @@ HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 INLINE_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 HTML_TAG = re.compile(r"</?[A-Za-z][^<>]*>")
 EMPHASIS = re.compile(r"(?<![\w\\])(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
+CODE_RUN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 CODE_SPAN = re.compile(r"(`+)(?:.+?)\1", re.S)
 
 
@@ -103,10 +104,21 @@ def heading_slugs(text: str) -> set[str]:
     seen: dict[str, int] = {}
 
     def add(raw: str) -> None:
-        parts = re.split(r"(`[^`]*`)", raw)
-        # emphasis markers go, literal underscores in identifiers and code spans stay
-        text = "".join(part.replace("`", "") if part.startswith("`") else EMPHASIS.sub(r"\2", html.unescape(HTML_TAG.sub("", INLINE_LINK.sub(r"\1", part))))
-                       for part in parts)
+        # one ordered pass: code spans are protected first (literal content), then links and images
+        # collapse to their labels, then tags/entities/emphasis apply to the remaining prose
+        codes: list[str] = []
+
+        def protect(match: re.Match) -> str:
+            body = match.group(2)
+            if len(body) > 1 and body[0] == " " == body[-1] and body.strip():
+                body = body[1:-1]
+            codes.append(body)
+            return f"\ue000{len(codes) - 1}\ue001"
+
+        text = CODE_RUN.sub(protect, raw)
+        text = INLINE_LINK.sub(r"\1", text)
+        text = EMPHASIS.sub(r"\2", html.unescape(HTML_TAG.sub("", text)))
+        text = re.sub("\ue000(\\d+)\ue001", lambda m: codes[int(m.group(1))], text)
         slug = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
         count = seen.get(slug, 0)
         candidate = slug

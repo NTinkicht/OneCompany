@@ -10,6 +10,8 @@ From a OneCompany checkout:
 python onecompany.py bootstrap --target /path/to/project
 ```
 
+If the target has no GitHub `origin` remote, add `--repository <owner/name>`; without it the bootstrap stops with an error and writes nothing.
+
 If files already exist, the bootstrap refuses to overwrite them. Merge intentionally.
 
 ## Minute 3-6 — Set identity and budget

@@ -56,6 +56,24 @@ class GuidedAppTests(unittest.TestCase):
         self.assertIn('dir="rtl"', guided_app.render(rtl=True))
         self.assertIn('dir="ltr"', page)
 
+    def test_low_contrast_tokens_refused_with_positive_control(self):
+        self.assertTrue(guided_app.render(tokens=tokens()))
+        bad = copy.deepcopy(tokens())
+        for pair in bad["themes"]["light"]["pairs"]:
+            if pair["name"] == "muted-on-surface":
+                pair["fg"] = "#CCCCCC"  # valid hex, unreadable on white
+        with self.assertRaisesRegex(ValueError, "accessibility gate"):
+            guided_app.render(tokens=bad)
+
+    def test_link_colour_must_contrast_with_page_background(self):
+        bad = copy.deepcopy(tokens())
+        for pair in bad["themes"]["light"]["pairs"]:
+            if pair["name"] == "action-label":
+                pair["bg"] = "#FFFF00"  # label stays 4.5:1 on yellow with black, links on white do not
+                pair["fg"] = "#000000"
+        with self.assertRaisesRegex(ValueError, "link colour"):
+            guided_app.render(tokens=bad)
+
     def test_deterministic(self):
         self.assertEqual(guided_app.render({"team": "error"}), guided_app.render({"team": "error"}))
         self.assertNotEqual(guided_app.render({"team": "error"}), guided_app.render())

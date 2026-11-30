@@ -64,5 +64,38 @@ class JourneyDetailTests(unittest.TestCase):
             self.assertNotIn('class="reasons"', page)
 
 
+class AcCoverageDetailTests(unittest.TestCase):
+    REPORT = {"approved": 3, "covered": 1, "uncovered": ["AC-1", "<b>AC-2</b>\x1b[0m"], "unknown": []}
+
+    def test_quality_shows_counts_and_escaped_bounded_ids(self):
+        details = guided_app.details_from_ac_coverage(self.REPORT)
+        self.assertEqual(details["quality"][0], "Covered 1 of 3 approved acceptance criteria")
+        self.assertEqual(details["quality"][1], "Not covered: AC-1")
+        page = guided_app.render(guided_app.statuses_from_ac_coverage(self.REPORT), details=details)
+        self.assertIn("<li>Covered 1 of 3 approved acceptance criteria</li>", page)
+        self.assertIn("&lt;b&gt;AC-2&lt;/b&gt;", page)
+        self.assertNotIn("<b>AC-2", page)
+        self.assertNotIn("\x1b", page)
+        many = {**self.REPORT, "approved": 30, "covered": 0, "uncovered": [f"AC-{i}" for i in range(30)]}
+        self.assertEqual(len(guided_app.details_from_ac_coverage(many)["quality"]), 1 + guided_app.MAX_DETAIL_ITEMS)
+        long_id = guided_app.details_from_ac_coverage({**many, "uncovered": ["A" * 500]})["quality"][1]
+        self.assertEqual(len(long_id), len("Not covered: ") + guided_app.MAX_DETAIL_CHARS)
+
+    def test_no_approved_criteria_shows_nothing_and_bad_reports_stay_refused(self):
+        self.assertEqual(guided_app.details_from_ac_coverage({"approved": 0, "covered": 0, "uncovered": [], "unknown": []}), {})
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.json"
+            good.write_text(json.dumps(self.REPORT), encoding="utf-8")
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps({**self.REPORT, "uncovered": ["AC-1", 7]}), encoding="utf-8")
+            cmd = [sys.executable, str(ROOT / "scripts" / "guided_app.py"), "--ac-coverage"]
+            ok = subprocess.run(cmd + [str(good)], capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0)
+            self.assertIn("Covered 1 of 3 approved acceptance criteria", ok.stdout)
+            refused = subprocess.run(cmd + [str(bad)], capture_output=True, text=True)
+            self.assertEqual(refused.returncode, 2)
+            self.assertNotIn("Covered", refused.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

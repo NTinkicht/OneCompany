@@ -223,7 +223,9 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         f"@media (prefers-color-scheme:dark){{:root{{{dark}}}}}"
         "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);"
         "font:16px/1.5 system-ui,sans-serif}"
-        ".skip{position:absolute;inset-inline-start:-999px}.skip:focus{inset-inline-start:8px;top:8px}"
+        ".skip{position:absolute;inset-inline-start:-999px}"
+        ".skip:focus{inset-inline-start:8px;top:8px;z-index:1;background:var(--action-bg);color:var(--action-fg);"
+        "outline:3px solid var(--focus);outline-offset:2px}main:focus{outline:none}"
         f"a{{color:var(--action-bg);display:inline-block;min-height:{target}px;min-width:{target}px;padding:8px 12px}}"
         "a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}"
         "header,main{padding-inline:16px;max-width:72rem;margin-inline:auto}"
@@ -232,7 +234,7 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         "overflow-wrap:anywhere}.state{color:var(--muted)}.state strong{color:var(--fg)}.reasons{margin:0;padding-inline-start:20px}"
         "@media (min-width:768px){main{display:grid;grid-template-columns:1fr 1fr;gap:16px}"
         "section{margin:0}}@media (min-width:1024px){main{grid-template-columns:repeat(3,1fr)}}"
-        "@media (forced-colors:active){section{border-color:CanvasText}a{color:LinkText}"
+        "@media (forced-colors:active){section{border-color:CanvasText}a{color:LinkText}.skip:focus{background:Canvas;color:LinkText}"
         "a:focus-visible{outline-color:Highlight}}")
     return (
         f'<!doctype html><html lang="en" dir="{"rtl" if rtl else "ltr"}"><head><meta charset="utf-8">'
@@ -241,7 +243,7 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         f"<title>OneCompany guided setup</title><style>{css}</style></head><body>"
         '<a class="skip" href="#main">Skip to content</a>'
         f'<header><h1>OneCompany guided setup</h1><nav aria-label="Steps"><ul>{nav}</ul></nav></header>'
-        f'<main id="main">{"".join(sections)}</main></body></html>\n')
+        f'<main id="main" tabindex="-1">{"".join(sections)}</main></body></html>\n')
 
 SECURITY_HEADERS = (
     ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'"),

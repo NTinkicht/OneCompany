@@ -118,6 +118,26 @@ class DocsCheckTests(unittest.TestCase):
         self._anchor_pages("Big Title\n=========\n\nSub Part\n--------\n\ntext\n\n---\n", "docs/OTHER.md#text")
         self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
 
+    def test_emphasis_stripped_but_literal_underscores_kept(self):
+        self._anchor_pages("# The _new_ `my_var` flag_name\n", "docs/OTHER.md#the-new-my_var-flag_name")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# The _new_ `my_var` flag_name\n", "docs/OTHER.md#the-_new_-myvar-flagname")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_links_in_code_are_not_scanned(self):
+        self.readme.write_text(self.readme.read_text() + "`[a](#ghost)`\n```\n[b](#ghost2)\n```\n")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self.readme.write_text(self.readme.read_text() + "[c](#ghost3)\n")
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["broken_anchors"], ["README.md -> #ghost3 (no such heading)"])
+
+    def test_duplicate_suffix_avoids_existing_ids(self):
+        self._anchor_pages("# A\n# A\n# A-1\n# A\n", "docs/OTHER.md#a-1-1")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# A\n# A\n# A-1\n# A\n", "docs/OTHER.md#a-2")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self._anchor_pages("# A\n# A\n# A-1\n# A\n", "docs/OTHER.md#a-3")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

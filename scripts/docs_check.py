@@ -86,6 +86,8 @@ def broken_links(root: Path, rels: list[str]) -> list[str]:
 
 HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$")
 INLINE_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+EMPHASIS = re.compile(r"(?<![\w\\])(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
+CODE_SPAN = re.compile(r"(`+)(?:.+?)\1", re.S)
 
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -98,11 +100,18 @@ def heading_slugs(text: str) -> set[str]:
     seen: dict[str, int] = {}
 
     def add(raw: str) -> None:
-        title = INLINE_LINK.sub(r"\1", raw).replace("`", "")
-        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        parts = re.split(r"(`[^`]*`)", raw)
+        # emphasis markers go, literal underscores in identifiers and code spans stay
+        text = "".join(part.replace("`", "") if part.startswith("`") else EMPHASIS.sub(r"\2", INLINE_LINK.sub(r"\1", part))
+                       for part in parts)
+        slug = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
         count = seen.get(slug, 0)
-        seen[slug] = count + 1
-        out.add(slug if count == 0 else f"{slug}-{count}")
+        candidate = slug
+        while candidate in out:  # A, A, A-1 -> a, a-1, a-1-1
+            count += 1
+            candidate = f"{slug}-{count}"
+        seen[slug] = count
+        out.add(candidate)
 
     fence = ""
     paragraph = ""
@@ -130,6 +139,23 @@ def heading_slugs(text: str) -> set[str]:
     return out
 
 
+def prose(text: str) -> str:
+    """Page text without fenced blocks and inline code spans, where link syntax is literal."""
+    kept = []
+    fence = ""
+    for line in text.splitlines():
+        match = FENCE.match(line)
+        if fence:
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
+                fence = ""
+            continue
+        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            fence = match.group(1)
+            continue
+        kept.append(line)
+    return CODE_SPAN.sub("", "\n".join(kept))
+
+
 def broken_anchors(root: Path, rels: list[str]) -> list[str]:
     base = root.resolve()
     out = []
@@ -137,7 +163,7 @@ def broken_anchors(root: Path, rels: list[str]) -> list[str]:
         page = root / rel
         if not page.is_file():
             continue
-        for target in sorted(set(LINK.findall(_read(page)))):
+        for target in sorted(set(LINK.findall(prose(_read(page))))):
             if "#" not in target or re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
                 continue
             path, fragment = target.split("#", 1)

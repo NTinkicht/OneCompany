@@ -106,8 +106,42 @@ def read_json_file(path: Path, label: str) -> object:
         raise ValueError(f"{label}: not valid JSON (or duplicate key)") from None
 
 
-def read_journey(path: Path) -> dict[str, str]:
-    return statuses_from_journey(read_json_file(path, "journey"))
+def read_journey(path: Path, details: dict | None = None) -> dict[str, str]:
+    data = read_json_file(path, "journey")
+    statuses = statuses_from_journey(data)
+    if details is not None:
+        details.update(details_from_journey(data))
+    return statuses
+
+
+ANSWER_NAMES = ("audience", "problem", "outcome", "first_feature", "constraints")
+MAX_DETAIL_ITEMS = 5
+MAX_DETAIL_CHARS = 200
+
+
+def details_from_journey(data: object) -> dict[str, list[str]]:
+    """Plain-text reasons from a validated journey: Discovery blockers and Brief missing answers.
+
+    Text is untrusted: it must be a list of strings, control characters are dropped, and it is
+    bounded. Answer names are matched against a fixed allow-list, never echoed from the input.
+    """
+    out: dict[str, list[str]] = {}
+    blockers = data.get("blockers") if isinstance(data, dict) else None
+    if blockers is not None:
+        if not isinstance(blockers, list) or not all(isinstance(b, str) for b in blockers):
+            raise ValueError("journey: blockers must be a list of strings")
+        clean = [" ".join("".join(c if c.isprintable() else " " for c in b).split())[:MAX_DETAIL_CHARS] for b in blockers]
+        clean = [b for b in clean if b][:MAX_DETAIL_ITEMS]
+        if clean:
+            out["discovery"] = clean
+    missing = data.get("missing_required_answers") if isinstance(data, dict) else None
+    if missing is not None:
+        if not isinstance(missing, list) or not all(isinstance(m, str) for m in missing):
+            raise ValueError("journey: missing_required_answers must be a list of strings")
+        names = [name for name in ANSWER_NAMES if name in missing]
+        if names:
+            out["brief"] = [f"Answer still needed: {name.replace('_', ' ')}" for name in names]
+    return out
 
 
 MISSION_SCHEMA = "onecompany.mission-truth.v1"
@@ -153,8 +187,10 @@ def theme_vars(data: object, theme: str) -> str:
         raise ValueError(f"design tokens: theme {theme!r} is malformed") from None
 
 
-def render(statuses: dict[str, str] | None = None, tokens: object | None = None, rtl: bool = False) -> str:
+def render(statuses: dict[str, str] | None = None, tokens: object | None = None, rtl: bool = False,
+           details: dict[str, list[str]] | None = None) -> str:
     statuses = statuses or {}
+    details = details or {}
     for key, value in statuses.items():
         if key not in {s[0] for s in SCREENS} or not isinstance(value, str) or value not in STATES:
             raise ValueError(f"unknown screen or state: {key!r}={value!r}")
@@ -174,10 +210,12 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
     sections = []
     for key, title, blurb, cmd in SCREENS:
         label, note = STATES[statuses.get(key, "empty")]
+        reasons = "".join(f"<li>{html.escape(d)}</li>" for d in details.get(key, ()))
+        reasons = f'<ul class="reasons" aria-label="Why">{reasons}</ul>' if reasons else ""
         sections.append(
             f'<section id="{key}" aria-labelledby="h-{key}"><h2 id="h-{key}">{html.escape(title)}</h2>'
             f'<p class="state" data-state="{statuses.get(key, "empty")}">Status: <strong>{label}</strong></p>'
-            f'<p>{html.escape(blurb)}</p><p>{note}</p>'
+            f'<p>{html.escape(blurb)}</p><p>{note}</p>{reasons}'
             f'<p>Command: <code>python onecompany.py {cmd}{ARGS.get(cmd, "")}</code></p>'
             f'<p>Options: <code>python onecompany.py {cmd} --help</code></p></section>')
     css = (
@@ -191,7 +229,7 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         "header,main{padding-inline:16px;max-width:72rem;margin-inline:auto}"
         "nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}"
         "section{border:1px solid var(--border);border-radius:8px;padding:16px;margin-block:16px;"
-        "overflow-wrap:anywhere}.state{color:var(--muted)}.state strong{color:var(--fg)}"
+        "overflow-wrap:anywhere}.state{color:var(--muted)}.state strong{color:var(--fg)}.reasons{margin:0;padding-inline-start:20px}"
         "@media (min-width:768px){main{display:grid;grid-template-columns:1fr 1fr;gap:16px}"
         "section{margin:0}}@media (min-width:1024px){main{grid-template-columns:repeat(3,1fr)}}"
         "@media (forced-colors:active){section{border-color:CanvasText}a{color:LinkText}"
@@ -228,13 +266,13 @@ def loopback_host(host: str) -> str:
 def collect_statuses(status: str | None, journey: str | None, mission_truth: str | None,
                      ac_coverage: str | None = None, team: str | None = None,
                      brief_status: str | None = None, preview_evidence: str | None = None,
-                     onboard: str | None = None) -> dict:
+                     onboard: str | None = None, details: dict | None = None) -> dict:
     """Single status assembly for static render and --serve; --status never mixes with derived inputs."""
     if status and (journey or mission_truth or ac_coverage or team or brief_status or preview_evidence or onboard):
         raise ValueError("use either --status or --journey/--mission-truth, not both")
     statuses = read_json_file(Path(status), "status") if status else {}
     if journey:
-        statuses = read_journey(Path(journey))
+        statuses = read_journey(Path(journey), details)
     if onboard:
         statuses = {**statuses, **statuses_from_onboard(read_json_file(Path(onboard), "onboard"))}
     if mission_truth:
@@ -257,7 +295,9 @@ def build_page(status: str | None, journey: str | None, mission_truth: str | Non
                preview_evidence: str | None = None, onboard: str | None = None) -> str:
     """Render from inputs freshly read now; any unreadable input marks every screen as error."""
     try:
-        return render(collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence, onboard), rtl=rtl)
+        details: dict = {}
+        statuses = collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence, onboard, details)
+        return render(statuses, rtl=rtl, details=details)
     except (OSError, ValueError):
         return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl)
 
@@ -445,8 +485,9 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 server.server_close()
             return 0
-        statuses = collect_statuses(args.status, args.journey, args.mission_truth, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard)
-        page = render(statuses, rtl=args.rtl)
+        details: dict = {}
+        statuses = collect_statuses(args.status, args.journey, args.mission_truth, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard, details)
+        page = render(statuses, rtl=args.rtl, details=details)
         if args.out:
             out = Path(args.out)
             if out.is_symlink():

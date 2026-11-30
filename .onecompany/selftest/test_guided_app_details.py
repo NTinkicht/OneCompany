@@ -1,0 +1,68 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import guided_app  # noqa: E402
+
+
+def journey(stage="BLOCKED", **extra):
+    return {"schema": "onecompany.first-run-journey.v1", "read_only": True, "approval": "NOT_GRANTED",
+            "stage": stage, **extra}
+
+
+class JourneyDetailTests(unittest.TestCase):
+    def test_blockers_and_missing_answers_become_reasons(self):
+        data = journey(blockers=["Cannot onboard the source repo"], missing_required_answers=["outcome", "audience"])
+        details = guided_app.details_from_journey(data)
+        self.assertEqual(details["discovery"], ["Cannot onboard the source repo"])
+        self.assertEqual(details["brief"], ["Answer still needed: audience", "Answer still needed: outcome"])
+        page = guided_app.render(guided_app.statuses_from_journey(data), details=details)
+        self.assertIn("<li>Cannot onboard the source repo</li>", page)
+        self.assertIn("<li>Answer still needed: first feature</li>", guided_app.render(
+            details=guided_app.details_from_journey(journey(missing_required_answers=["first_feature"]))))
+        self.assertNotIn('class="reasons"', guided_app.render())  # positive control: none without input
+
+    def test_reason_text_is_escaped_bounded_and_allow_listed(self):
+        evil = '<script>alert(1)</script>\x1b[31m' + "A" * 500
+        details = guided_app.details_from_journey(journey(
+            blockers=[evil] + [f"b{i}" for i in range(20)], missing_required_answers=["<img src=x>", "problem"]))
+        self.assertEqual(len(details["discovery"]), guided_app.MAX_DETAIL_ITEMS)
+        self.assertLessEqual(len(details["discovery"][0]), guided_app.MAX_DETAIL_CHARS)
+        self.assertEqual(details["brief"], ["Answer still needed: problem"])
+        page = guided_app.render(details=details)
+        self.assertNotIn("<script", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertNotIn("\x1b", page)
+        self.assertNotIn("<img", page)
+
+    def test_malformed_detail_fields_are_refused(self):
+        for extra in ({"blockers": "nope"}, {"blockers": [1]}, {"missing_required_answers": {"a": 1}},
+                      {"missing_required_answers": [None]}):
+            with self.assertRaises(ValueError):
+                guided_app.details_from_journey(journey(**extra))
+
+    def test_cli_and_serve_path_show_reasons_and_refuse_bad_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "j.json"
+            good.write_text(json.dumps(journey(blockers=["Needs a target copy"])), encoding="utf-8")
+            run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "guided_app.py"), *a],
+                                            capture_output=True, text=True)
+            ok = run("--journey", str(good))
+            self.assertEqual(ok.returncode, 0)
+            self.assertIn("<li>Needs a target copy</li>", ok.stdout)
+            self.assertIn("<li>Needs a target copy</li>", guided_app.build_page(None, str(good), None))
+            bad = Path(tmp) / "b.json"
+            bad.write_text(json.dumps(journey(blockers="nope")), encoding="utf-8")
+            self.assertEqual(run("--journey", str(bad)).returncode, 2)
+            page = guided_app.build_page(None, str(bad), None)  # served: every screen errors, no reasons
+            self.assertEqual(page.count('data-state="error"'), len(guided_app.SCREENS))
+            self.assertNotIn('class="reasons"', page)
+
+
+if __name__ == "__main__":
+    unittest.main()

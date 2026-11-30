@@ -129,6 +129,15 @@ def _item_start(line: str, in_paragraph: bool):
     return len(indent) + len(marker) + len(gap), rest
 
 
+def _is_sibling_item(opener: str, line: str) -> bool:
+    """True when ``line`` is a sibling list item of the item opened by ``opener`` (same bullet char or ordered delimiter)."""
+    first, other = ITEM.match(opener), ITEM.match(line)
+    if not first or not other or not _item_start(line, False):
+        return False
+    a, b = first.group(2), other.group(2)
+    return a[0] == b[0] if not a[0].isdigit() else (b[0].isdigit() and a[-1] == b[-1])
+
+
 def _starts_block(line: str) -> bool:
     """A line that begins a block which ends an open paragraph and so is never a lazy continuation."""
     return bool(FENCE.match(line) and not (line.lstrip()[0] == "`" and "`" in FENCE.match(line).group(2))
@@ -211,7 +220,7 @@ def _scan(lines: list[str]):
                         break  # an item may begin with at most one blank line
                     inner.append(nxt[item[0]:] if nxt.strip() else "")
                     lazy_open = None
-                elif nxt.strip() and not _starts_block(nxt) and (lazy_open if lazy_open is not None else _scan(inner)[1]):
+                elif nxt.strip() and not (item and _is_sibling_item(line, nxt)) and not _starts_block(nxt) and (lazy_open if lazy_open is not None else _scan(inner)[1]):
                     # lazy continuation of the container's open paragraph; it is paragraph text, never a Setext underline
                     inner.append(("\\" if SETEXT.match(nxt) else "") + nxt.lstrip())
                     lazy_open = True

@@ -110,6 +110,16 @@ class DocsCheckTests(unittest.TestCase):
         # positive control: a real Setext underline inside the nested quote does make the heading
         self.assertEqual(docs_check.heading_slugs("> > foo\n> > ===\n"), {"foo"})
 
+    def test_ordered_sibling_item_is_not_a_lazy_continuation(self):
+        # Codex P2: `2.` cannot interrupt a paragraph, but it is still the next sibling of `1.`
+        self.assertEqual(docs_check.heading_slugs("1. foo\n2. # Bar\n"), {"bar"})
+        self.assertEqual(docs_check.heading_slugs("1. foo\n2. ```\n   # hidden\n   ```\n"), set())
+        self.assertEqual(docs_check.heading_slugs("- foo\n- # Bar\n"), {"bar"})
+        self.assertEqual(docs_check.heading_slugs("1) foo\n2) # Bar\n"), {"bar"})
+        # controls: a different delimiter/bullet kind is not a sibling, so `2.` stays lazy text after a `-` item
+        self.assertEqual(docs_check.heading_slugs("- foo\n2. # Bar\n"), set())
+        self.assertEqual(docs_check.heading_slugs("1. foo\nbar\n===\n"), set())
+
     def test_long_lazy_continuation_scans_in_linear_time(self):
         import time
         text = "- item\n" + "lazy line\n" * 3000

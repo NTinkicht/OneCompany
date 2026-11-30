@@ -287,7 +287,10 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
     if team:
         statuses = {**statuses, **statuses_from_team(read_json_file(Path(team), "team"))}
     if brief_status:
-        statuses = {**statuses, **statuses_from_brief_status(read_json_file(Path(brief_status), "brief-status"))}
+        summary = read_json_file(Path(brief_status), "brief-status")
+        statuses = {**statuses, **statuses_from_brief_status(summary)}
+        if details is not None:
+            details.update(details_from_brief_status(summary))
     if preview_evidence:
         statuses = {**statuses, **statuses_from_preview_evidence(read_json_file(Path(preview_evidence), "preview-evidence"))}
     if not isinstance(statuses, dict):
@@ -382,6 +385,15 @@ def statuses_from_brief_status(data: object) -> dict[str, str]:
     if stage != "BLOCKED" and data["blockers"]:
         raise ValueError("brief-status: only BLOCKED may carry blockers")
     return {"brief": BRIEF_STAGES[stage]}
+
+
+def details_from_brief_status(data: object) -> dict[str, list[str]]:
+    """Brief reasons from a summary statuses_from_brief_status already accepted: bounded blockers then missing items."""
+    def clean(items: list[str]) -> list[str]:
+        out = [" ".join("".join(c if c.isprintable() else " " for c in i).split())[:MAX_DETAIL_CHARS] for i in items]
+        return [i for i in out if i]
+    lines = [f"Blocked: {i}" for i in clean(data["blockers"])] + [f"Still needed: {i}" for i in clean(data["missing"])]
+    return {"brief": lines[:MAX_DETAIL_ITEMS]} if lines else {}
 
 
 def statuses_from_preview_evidence(data: object) -> dict[str, str]:

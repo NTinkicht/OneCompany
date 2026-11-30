@@ -15,6 +15,42 @@ def journey(stage="BLOCKED", **extra):
             "stage": stage, **extra}
 
 
+def brief(stage="DRAFT_INCOMPLETE", **extra):
+    return {"stage": stage, "approved": False, "missing": [], "blockers": [], **extra}
+
+
+class BriefStatusDetailTests(unittest.TestCase):
+    def test_blockers_then_missing_are_listed_and_bounded(self):
+        data = brief("BLOCKED", blockers=["Brief file unreadable"], missing=["outcome"])
+        self.assertEqual(guided_app.details_from_brief_status(data),
+                         {"brief": ["Blocked: Brief file unreadable", "Still needed: outcome"]})
+        many = brief(missing=[f"m{i}" for i in range(20)])
+        self.assertEqual(len(guided_app.details_from_brief_status(many)["brief"]), guided_app.MAX_DETAIL_ITEMS)
+        self.assertEqual(guided_app.details_from_brief_status(brief()), {})  # positive control: nothing to say
+
+    def test_text_is_escaped_and_control_chars_dropped(self):
+        details = guided_app.details_from_brief_status(brief(missing=["<script>x</script>\x1b[31m" + "A" * 500]))
+        self.assertLessEqual(len(details["brief"][0]), len("Still needed: ") + guided_app.MAX_DETAIL_CHARS)
+        page = guided_app.render(details=details)
+        self.assertNotIn("<script", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertNotIn("\x1b", page)
+
+    def test_collect_statuses_wires_details_and_still_refuses_bad_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "b.json"
+            good.write_text(json.dumps(brief(missing=["audience"])), encoding="utf-8")
+            details: dict = {}
+            self.assertEqual(guided_app.collect_statuses(None, None, None, brief_status=str(good), details=details),
+                             {"brief": "ready"})
+            self.assertEqual(details["brief"], ["Still needed: audience"])
+            self.assertIn("<li>Still needed: audience</li>", guided_app.build_page(None, None, None, brief_status=str(good)))
+            bad = Path(tmp) / "x.json"
+            bad.write_text(json.dumps(brief(approved=True, missing=["audience"])), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                guided_app.collect_statuses(None, None, None, brief_status=str(bad), details={})
+
+
 class JourneyDetailTests(unittest.TestCase):
     def test_blockers_and_missing_answers_become_reasons(self):
         data = journey(blockers=["Cannot onboard the source repo"], missing_required_answers=["outcome", "audience"])

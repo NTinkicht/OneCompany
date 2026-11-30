@@ -57,6 +57,138 @@ class DocsCheckTests(unittest.TestCase):
     def test_repository_documentation_is_indexed(self):
         self.assertEqual(docs_check.unindexed(ROOT), [])
 
+    def _anchor_pages(self, other: str, link: str):
+        (self.tmp / "docs" / "OTHER.md").write_text(other)
+        base = "\n".join(l for l in self.readme.read_text().splitlines() if not l.startswith("[x]("))
+        self.readme.write_text(base + f"\n[x]({link})\n")
+
+    def test_broken_cross_page_anchor_fails_and_valid_control_passes(self):
+        self._anchor_pages("# Top\n\n## Set Up (v2)\n", "docs/OTHER.md#set-up-v2")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# Top\n", "docs/OTHER.md#missing-heading")
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["broken_anchors"],
+                         ["README.md -> docs/OTHER.md#missing-heading (no such heading)"])
+        self.assertIn("BROKEN_ANCHOR README.md -> docs/OTHER.md#missing-heading", self.run_cli().stdout)
+
+    def test_same_page_anchor_checked(self):
+        self.readme.write_text(self.readme.read_text() + "# Intro\n[ok](#intro) [bad](#nope)\n")
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["broken_anchors"],
+                         ["README.md -> #nope (no such heading)"])
+
+    def test_duplicate_headings_get_numbered_anchors(self):
+        self._anchor_pages("# A\n# A\n", "docs/OTHER.md#a-1")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self._anchor_pages("# A\n# A\n", "docs/OTHER.md#a-2")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_heading_inside_fenced_code_is_not_an_anchor(self):
+        self._anchor_pages("# Real\n```\n# Fake\n```\n", "docs/OTHER.md#fake")
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["broken_anchors"],
+                         ["README.md -> docs/OTHER.md#fake (no such heading)"])
+
+    def test_external_and_non_markdown_targets_are_ignored(self):
+        (self.tmp / "docs" / "data.json").write_text("{}")
+        self.readme.write_text(self.readme.read_text() + "[e](https://example.com/p#zzz) [j](docs/data.json#zzz)\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+
+    @unittest.skipUnless((ROOT / "docs" / "MASTER-EVOLUTION-ROADMAP-2026.md").is_file(), "source checkout only")
+    def test_repository_anchors_resolve(self):
+        pages = sorted({p.relative_to(ROOT).as_posix() for p in docs_check.doc_files(ROOT)})
+        self.assertEqual(docs_check.broken_anchors(ROOT, pages), [])
+
+    def test_percent_encoded_fragment_is_decoded(self):
+        self._anchor_pages("# Caf\u00e9 au lait\n", "docs/OTHER.md#caf%C3%A9-au-lait")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# Caf\u00e9 au lait\n", "docs/OTHER.md#caf%C3%A9-au-thé")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_longer_fence_is_not_closed_by_shorter_one(self):
+        self._anchor_pages("# Real\n````\n```\n# Fake\n```\n````\n## After\n", "docs/OTHER.md#fake")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+        self._anchor_pages("# Real\n````\n```\n# Fake\n```\n````\n## After\n", "docs/OTHER.md#after")
+        self.assertEqual(self.run_cli().returncode, 0)
+
+    def test_setext_headings_are_anchors(self):
+        self._anchor_pages("Big Title\n=========\n\nSub Part\n--------\n\ntext\n\n---\n", "docs/OTHER.md#big-title")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("Big Title\n=========\n\nSub Part\n--------\n\ntext\n\n---\n", "docs/OTHER.md#sub-part")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self._anchor_pages("Big Title\n=========\n\nSub Part\n--------\n\ntext\n\n---\n", "docs/OTHER.md#text")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_emphasis_stripped_but_literal_underscores_kept(self):
+        self._anchor_pages("# The _new_ `my_var` flag_name\n", "docs/OTHER.md#the-new-my_var-flag_name")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# The _new_ `my_var` flag_name\n", "docs/OTHER.md#the-_new_-myvar-flagname")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_links_in_code_are_not_scanned(self):
+        self.readme.write_text(self.readme.read_text() + "`[a](#ghost)`\n```\n[b](#ghost2)\n```\n")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self.readme.write_text(self.readme.read_text() + "[c](#ghost3)\n")
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["broken_anchors"], ["README.md -> #ghost3 (no such heading)"])
+
+    def test_duplicate_suffix_avoids_existing_ids(self):
+        self._anchor_pages("# A\n# A\n# A-1\n# A\n", "docs/OTHER.md#a-1-1")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# A\n# A\n# A-1\n# A\n", "docs/OTHER.md#a-2")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self._anchor_pages("# A\n# A\n# A-1\n# A\n", "docs/OTHER.md#a-3")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_headings_inside_blockquote_and_list_are_anchors(self):
+        page = "> ## Quoted heading\n\n- ## Listed heading\n1. ### Numbered heading\n- plain item\n"
+        for frag in ("quoted-heading", "listed-heading", "numbered-heading"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        self._anchor_pages(page, "docs/OTHER.md#plain-item")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_rendered_heading_text_drives_the_anchor(self):
+        page = ("# Use <em>optional</em> features\n# Caf&eacute; &#233;t&#xE9;\n# See [the docs](INDEX.md) and ![logo](INDEX.md)\n"
+                "## Closed ##\n## C#\n")
+        for frag in ("use-optional-features", "caf%C3%A9-%C3%A9t%C3%A9", "see-the-docs-and-logo", "closed", "c"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        for frag in ("use-emoptionalem-features", "closed-", "c-"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 1, frag)
+
+    def test_heading_pipeline_ordering(self):
+        page = ("# Use [`foo`](INDEX.md)\n# The `a_b <i>x</i> [y](INDEX.md)` call\n# _[Linked](INDEX.md)_ emphasis\n"
+                "# Mix **bold** and `code_x`\n")
+        good = ("use-foo", "the-a_b-ixi-yindexmd-call", "linked-emphasis", "mix-bold-and-code_x")
+        bad = ("use-foo-indexmd", "the-a_b-x-y-call", "_linked_-emphasis", "mix-bold-and-codex")
+        for frag in good:
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        for frag in bad:
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 1, frag)
+
+    def test_containers_fences_and_multiline_setext(self):
+        page = ("> ```markdown\n> # Example\n> ```\n\n> ## Real quoted\n\n- item\n---\n\nGetting\nStarted\n=====\n\n"
+                "- list text\n  more\n\n> Quote title\n> ===\n")
+        for frag in ("real-quoted", "getting-started", "quote-title"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 0, frag)
+        for frag in ("example", "started", "item", "list-text-more"):
+            self._anchor_pages(page, f"docs/OTHER.md#{frag}")
+            self.assertEqual(self.run_cli().returncode, 1, frag)
+
+    def test_fence_boundaries_separate_paragraphs_and_end_with_their_quote(self):
+        self._anchor_pages("Intro\n```text\nexample\n```\nTitle\n=====\n", "docs/OTHER.md#title")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("Intro\n```text\nexample\n```\nTitle\n=====\n", "docs/OTHER.md#intro-title")
+        self.assertEqual(self.run_cli().returncode, 1)
+        page = "> ```text\n> example\n\n# Actual\n"
+        self._anchor_pages(page, "docs/OTHER.md#actual")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("> ```text\n> # Inside\n> more\n", "docs/OTHER.md#inside")
+        self.assertEqual(self.run_cli().returncode, 1)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

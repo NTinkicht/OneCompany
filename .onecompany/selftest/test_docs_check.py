@@ -19,8 +19,12 @@ class DocsCheckTests(unittest.TestCase):
         (self.tmp / "onecompany.py").write_text('COMMANDS = {\n    "alpha": ["a.py"],\n    "beta-check": ["b.py"],\n}\n')
         for rel in docs_check.REQUIRED:
             (self.tmp / rel).write_text("# page\n")
+        links = " ".join(f"[{r}]({Path(r).name})" for r in docs_check.REQUIRED if r not in ("README.md", "docs/INDEX.md"))
+        self.index = self.tmp / "docs" / "INDEX.md"
+        self.index.write_text(links + "\n")
         self.readme = self.tmp / "README.md"
-        self.readme.write_text("run `python onecompany.py alpha` and `python onecompany.py beta-check`\n")
+        self.readme.write_text("run `python onecompany.py alpha` and `python onecompany.py beta-check` "
+                               "[map](docs/INDEX.md)\n")
 
     def run_cli(self, *extra):
         return subprocess.run([sys.executable, str(ROOT / "scripts" / "docs_check.py"), "--root", str(self.tmp), *extra],
@@ -29,6 +33,29 @@ class DocsCheckTests(unittest.TestCase):
     def test_clean_tree_passes(self):
         r = self.run_cli()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_required_page_missing_from_index_fails_and_linked_control_passes(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        self.index.write_text(self.index.read_text().replace("[docs/GUIDED-APP.md](GUIDED-APP.md)", ""))
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["unindexed"], ["docs/INDEX.md does not link docs/GUIDED-APP.md"])
+        self.assertIn("UNINDEXED docs/INDEX.md does not link docs/GUIDED-APP.md", self.run_cli().stdout)
+
+    def test_readme_without_index_link_fails(self):
+        self.readme.write_text("run `python onecompany.py alpha` and `python onecompany.py beta-check`\n")
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["unindexed"], ["README.md does not link docs/INDEX.md"])
+
+    def test_external_or_code_span_mention_does_not_count_as_index_link(self):
+        self.index.write_text("`GUIDED-APP.md` https://example.com/GUIDED-APP.md " + " ".join(
+            f"[x]({Path(r).name})" for r in docs_check.REQUIRED if r not in ("README.md", "docs/INDEX.md", "docs/GUIDED-APP.md")) + "\n")
+        self.assertEqual(json.loads(self.run_cli("--json").stdout)["unindexed"], ["docs/INDEX.md does not link docs/GUIDED-APP.md"])
+
+    @unittest.skipUnless((ROOT / "docs" / "MASTER-EVOLUTION-ROADMAP-2026.md").is_file(), "source checkout only; bootstrapped targets carry their own README")
+    def test_repository_documentation_is_indexed(self):
+        self.assertEqual(docs_check.unindexed(ROOT), [])
 
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
@@ -41,7 +68,7 @@ class DocsCheckTests(unittest.TestCase):
         self.assertEqual(json.loads(self.run_cli("--json").stdout)["undocumented_commands"], ["beta-check"])
 
     def test_command_documented_only_in_nested_page_counts(self):
-        self.readme.write_text("run `python onecompany.py alpha`\n")
+        self.readme.write_text("run `python onecompany.py alpha` [map](docs/INDEX.md)\n")
         nested = self.tmp / "docs" / "engineering"
         nested.mkdir()
         (nested / "BETA.md").write_text("use `python onecompany.py beta-check`\n")

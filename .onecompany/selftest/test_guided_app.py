@@ -53,6 +53,11 @@ class GuidedAppTests(unittest.TestCase):
                        'lang="en"', "default-src 'none'"):
             self.assertIn(needle, page)
         self.assertNotIn("<script", page)
+        self.assertIn("@media (forced-colors:active)", page)
+        for rule in ("border-color:CanvasText", "color:LinkText", "outline-color:Highlight"):
+            self.assertIn(rule, page.split("@media (forced-colors:active)")[1])
+        self.assertNotIn("transition", page)
+        self.assertNotIn("animation", page)
         self.assertIn('dir="rtl"', guided_app.render(rtl=True))
         self.assertIn('dir="ltr"', page)
 

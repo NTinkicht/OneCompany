@@ -193,7 +193,9 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         "section{border:1px solid var(--border);border-radius:8px;padding:16px;margin-block:16px;"
         "overflow-wrap:anywhere}.state{color:var(--muted)}.state strong{color:var(--fg)}"
         "@media (min-width:768px){main{display:grid;grid-template-columns:1fr 1fr;gap:16px}"
-        "section{margin:0}}@media (min-width:1024px){main{grid-template-columns:repeat(3,1fr)}}")
+        "section{margin:0}}@media (min-width:1024px){main{grid-template-columns:repeat(3,1fr)}}"
+        "@media (forced-colors:active){section{border-color:CanvasText}a{color:LinkText}"
+        "a:focus-visible{outline-color:Highlight}}")
     return (
         f'<!doctype html><html lang="en" dir="{"rtl" if rtl else "ltr"}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

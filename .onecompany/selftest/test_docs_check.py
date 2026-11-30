@@ -98,6 +98,26 @@ class DocsCheckTests(unittest.TestCase):
         pages = sorted({p.relative_to(ROOT).as_posix() for p in docs_check.doc_files(ROOT)})
         self.assertEqual(docs_check.broken_anchors(ROOT, pages), [])
 
+    def test_percent_encoded_fragment_is_decoded(self):
+        self._anchor_pages("# Caf\u00e9 au lait\n", "docs/OTHER.md#caf%C3%A9-au-lait")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("# Caf\u00e9 au lait\n", "docs/OTHER.md#caf%C3%A9-au-thé")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
+    def test_longer_fence_is_not_closed_by_shorter_one(self):
+        self._anchor_pages("# Real\n````\n```\n# Fake\n```\n````\n## After\n", "docs/OTHER.md#fake")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+        self._anchor_pages("# Real\n````\n```\n# Fake\n```\n````\n## After\n", "docs/OTHER.md#after")
+        self.assertEqual(self.run_cli().returncode, 0)
+
+    def test_setext_headings_are_anchors(self):
+        self._anchor_pages("Big Title\n=========\n\nSub Part\n--------\n\ntext\n\n---\n", "docs/OTHER.md#big-title")
+        self.assertEqual(self.run_cli().returncode, 0, self.run_cli().stdout)
+        self._anchor_pages("Big Title\n=========\n\nSub Part\n--------\n\ntext\n\n---\n", "docs/OTHER.md#sub-part")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self._anchor_pages("Big Title\n=========\n\nSub Part\n--------\n\ntext\n\n---\n", "docs/OTHER.md#text")
+        self.assertEqual(len(json.loads(self.run_cli("--json").stdout)["broken_anchors"]), 1)
+
     def test_undocumented_command_fails(self):
         self.readme.write_text("only `python onecompany.py alpha`; beta-check is mentioned bare\n")
         r = self.run_cli("--json")

@@ -22,6 +22,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 REQUIRED = (
     "README.md", "docs/ONBOARDING.md", "docs/15-MINUTE-QUICKSTART.md", "docs/SETUP-FROM-ZERO.md",
@@ -87,23 +88,45 @@ HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$")
 INLINE_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+
+
 def heading_slugs(text: str) -> set[str]:
-    """GitHub-style heading anchors; fenced code is skipped and repeats get -1, -2 suffixes."""
+    """GitHub-style heading anchors (ATX and Setext); fenced code is skipped, repeats get -1, -2."""
     out: set[str] = set()
     seen: dict[str, int] = {}
-    fenced = False
-    for line in text.splitlines():
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-            continue
-        match = None if fenced else HEADING.match(line)
-        if not match:
-            continue
-        title = INLINE_LINK.sub(r"\1", match.group(1)).replace("`", "")
+
+    def add(raw: str) -> None:
+        title = INLINE_LINK.sub(r"\1", raw).replace("`", "")
         slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
         count = seen.get(slug, 0)
         seen[slug] = count + 1
         out.add(slug if count == 0 else f"{slug}-{count}")
+
+    fence = ""
+    paragraph = ""
+    for line in text.splitlines():
+        match = FENCE.match(line)
+        if fence:
+            # a closing fence uses the same character, at least as long, and carries no info text
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
+                fence = ""
+            paragraph = ""
+            continue
+        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            fence = match.group(1)
+            paragraph = ""
+            continue
+        heading = HEADING.match(line)
+        if heading:
+            add(heading.group(1))
+            paragraph = ""
+        elif paragraph and SETEXT.match(line):
+            add(paragraph)
+            paragraph = ""
+        else:
+            paragraph = line.strip() if line.strip() and not line.startswith(("    ", "\t")) else ""
     return out
 
 
@@ -118,7 +141,7 @@ def broken_anchors(root: Path, rels: list[str]) -> list[str]:
             if "#" not in target or re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
                 continue
             path, fragment = target.split("#", 1)
-            fragment = fragment.split("?", 1)[0].lower()
+            fragment = unquote(fragment.split("?", 1)[0]).lower()
             path = path.split("?", 1)[0]
             dest = (page.parent / path).resolve() if path else page.resolve()
             try:

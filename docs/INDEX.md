@@ -39,3 +39,4 @@ complete, qualified or approved. `python onecompany.py docs-check` verifies this
 - [FAQ](FAQ.md)
 - [Support and supported versions](SUPPORT.md)
 - [Release compatibility](COMPATIBILITY.md)
+- [Examples](EXAMPLES.md)

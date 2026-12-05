@@ -1,0 +1,24 @@
+# Examples
+
+The `examples/` directory holds small, illustrative files. They show the shape of a
+work unit, a handoff, a roster and similar records. They are not live state: nothing here
+is an approval, a qualification, a lease or a claim that a feature is complete. Every
+example costs nothing to read and none of them needs a paid service or a secret.
+
+| File | What it shows |
+| --- | --- |
+| `examples/work-unit.md` | A bounded work unit written the way a requirement becomes a task. |
+| `examples/handoff.md` | A handoff packet passed from one actor to the next. |
+| `examples/failover.md` | A lease moving to another writer on the same branch and pull request. |
+| `examples/queue.json` | A machine-readable queue with statuses, priorities and dependencies. |
+| `examples/rosters/generic-zero-spend.json` | An illustrative roster with additional AI spend set to zero. |
+| `examples/assurance/WU900.json` | A fully traced assurance packet for a high-risk work unit. |
+| `examples/vertical-slice/app.py` | A disposable localhost app used by [runtime binding](RUNTIME-BINDING.md) and the [vertical-slice runtime](VERTICAL-SLICE-RUNTIME.md). |
+| `examples/chatgpt-scheduled-supervisors.md` | An optional staggered-supervisor pattern for a chat assistant that can only run hourly tasks. |
+
+Copy an example, then change every actor, repository and budget to match your own project.
+Do not treat a copied roster as proof that an actor is ready: run the
+[team wizard](TEAM-WIZARD.md) and qualify each actor.
+
+`python onecompany.py docs-check` requires this page, and the selftests fail if a file under
+`examples/` is missing from the table.

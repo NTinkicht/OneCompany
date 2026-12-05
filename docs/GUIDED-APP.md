@@ -34,6 +34,8 @@ The page honours the browser's forced-colors (high contrast) mode with system co
 With `--journey`, the Discovery screen also lists up to five bounded journey blockers and the Brief screen lists which of the five
 fixed intake answers are still missing. Text is escaped, stripped of control characters and never shown if the input is malformed.
 
+With `--mission-truth`, the Mission Control screen also lists one line of work-unit counts per state and up to five ids of work units that are blocked, drifted or unable to verify. Ids that are not plain identifiers are ignored, never echoed. The lines never say a mission is complete.
+
 With `--brief-status`, the Brief screen also lists up to five bounded "Blocked" and "Still needed" lines from the summary (blockers first).
 
 With `--ac-coverage`, the Quality screen also shows how many approved acceptance criteria are covered and lists up to five uncovered criterion ids.

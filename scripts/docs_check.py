@@ -29,7 +29,7 @@ REQUIRED = (
     "README.md", "docs/ONBOARDING.md", "docs/15-MINUTE-QUICKSTART.md", "docs/SETUP-FROM-ZERO.md",
     "docs/MIGRATION.md", "docs/UPGRADING.md", "docs/TROUBLESHOOTING.md", "docs/FAQ.md",
     "docs/INSTALL-SKILL.md", "docs/RELEASE-CHECKLIST.md", "docs/SUPPORT.md",
-    "docs/INDEX.md", "docs/GUIDED-APP.md", "docs/COMMAND-REFERENCE.md",
+    "docs/INDEX.md", "docs/GUIDED-APP.md", "docs/COMMAND-REFERENCE.md", "docs/COMPATIBILITY.md",
 )
 INDEX = "docs/INDEX.md"
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")

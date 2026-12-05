@@ -23,6 +23,7 @@ complete, qualified or approved. `python onecompany.py docs-check` verifies this
 - [Idea-to-running journey](IDEA-TO-RUNNING-JOURNEY.md)
 - [Runtime binding](RUNTIME-BINDING.md) and [post-binding assurance](POSTBIND-ASSURANCE.md)
 - [How CompanyOS works](COMPANYOS-FLOW.md)
+- [Product graph check](PRODUCT-GRAPH.md): the traceability graph, its problem codes and an example report.
 
 ## Operate
 

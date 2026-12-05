@@ -12,6 +12,7 @@ example costs nothing to read and none of them needs a paid service or a secret.
 | `examples/failover.md` | A lease moving to another writer on the same branch and pull request. |
 | `examples/queue.json` | A machine-readable queue with statuses, priorities and dependencies. |
 | `examples/rosters/generic-zero-spend.json` | An illustrative roster with additional AI spend set to zero. |
+| `examples/graph-report.json` | A clean product-graph report for [graph-check](PRODUCT-GRAPH.md), with done, in-progress and planned work units. |
 | `examples/assurance/WU900.json` | A fully traced assurance packet for a high-risk work unit. |
 | `examples/vertical-slice/app.py` | A disposable localhost app used by [runtime binding](RUNTIME-BINDING.md) and the [vertical-slice runtime](VERTICAL-SLICE-RUNTIME.md). |
 | `examples/chatgpt-scheduled-supervisors.md` | An optional staggered-supervisor pattern for a chat assistant that can only run hourly tasks. |

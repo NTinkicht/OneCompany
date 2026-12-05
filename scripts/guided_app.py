@@ -169,6 +169,30 @@ def statuses_from_mission_truth(data: object) -> dict[str, str]:
     return {"mission-control": "error" if unverifiable else "ready"}
 
 
+WORK_UNIT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:#/-]{0,63}")
+UNVERIFIED_STATES = ("BLOCKED", "DRIFT", "UNABLE_TO_VERIFY")
+
+
+def details_from_mission_truth(data: object) -> dict[str, list[str]]:
+    """Mission Control reasons from output statuses_from_mission_truth already accepted.
+
+    One line of per-state counts, then up to MAX_DETAIL_ITEMS ids of BLOCKED/DRIFT/UNABLE_TO_VERIFY work
+    units. Ids are untrusted: only ids matching a strict pattern are shown, others are ignored, never echoed.
+    """
+    rows = data["work_units"]  # type: ignore[index]
+    if not rows:
+        return {}
+    counts = {state: sum(1 for r in rows if r["state"] == state) for state in sorted(MISSION_ROW_STATES)}
+    head = "Work units: " + ", ".join(f"{n} {s.lower().replace('_', ' ')}" for s, n in counts.items() if n)
+    ids = []
+    for state in UNVERIFIED_STATES:
+        for r in rows:
+            wid = r.get("id")
+            if r["state"] == state and isinstance(wid, str) and WORK_UNIT_ID.fullmatch(wid):
+                ids.append(f"{state.lower().replace('_', ' ').capitalize()}: {wid}")
+    return {"mission-control": [head] + ids[:MAX_DETAIL_ITEMS]}
+
+
 def theme_vars(data: object, theme: str) -> str:
     try:
         pairs = data["themes"][theme]["pairs"]  # type: ignore[index]
@@ -278,7 +302,10 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
     if onboard:
         statuses = {**statuses, **statuses_from_onboard(read_json_file(Path(onboard), "onboard"))}
     if mission_truth:
-        statuses = {**statuses, **statuses_from_mission_truth(read_json_file(Path(mission_truth), "mission-truth"))}
+        truth = read_json_file(Path(mission_truth), "mission-truth")
+        statuses = {**statuses, **statuses_from_mission_truth(truth)}
+        if details is not None:
+            details.update(details_from_mission_truth(truth))
     if ac_coverage:
         report = read_json_file(Path(ac_coverage), "ac-coverage")
         statuses = {**statuses, **statuses_from_ac_coverage(report)}

@@ -40,6 +40,10 @@ With `--brief-status`, the Brief screen also lists up to five bounded "Blocked" 
 
 With `--team`, the Team screen also says how many assignments are proposed (always "none qualified") and lists up to five roles whose actor is BLOCKED.
 
+With `--onboard`, the Welcome screen says which path was chosen (create, adopt or blocked) and the Discovery screen lists up to five bounded safety blockers, after any journey blockers.
+
+With `--preview-evidence`, the Preview screen states the exact 40-character revision and that the preview is local, disposable and not deployable.
+
 With `--ac-coverage`, the Quality screen also shows how many approved acceptance criteria are covered and lists up to five uncovered criterion ids.
 
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,

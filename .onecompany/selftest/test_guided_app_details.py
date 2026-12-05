@@ -205,5 +205,54 @@ class MissionTruthDetailTests(unittest.TestCase):
                 guided_app.collect_statuses(None, None, str(bad), details={})
 
 
+def onboard(**over):
+    j = {"source": "read_only_onboard_assessment", "proposed_only": True, "application_authorized": False,
+         "actor_qualified": False, "write_lease_granted": False, "path": "create", "safety_blockers": []}
+    return {"journey": {**j, **over}}
+
+
+PREVIEW = {"schema": "onecompany.local-preview-evidence.v1", "revision": "b" * 40, "health": "PASS",
+           "scope": "local_disposable", "deployable": False, "url": "http://127.0.0.1:8000/"}
+
+
+class OnboardPreviewDetailTests(unittest.TestCase):
+    def test_onboard_path_and_bounded_blockers(self):
+        self.assertEqual(guided_app.details_from_onboard(onboard()), {"welcome": ["Path: create"]})  # positive control
+        data = onboard(path="blocked", safety_blockers=["a\x1b<b>", "", *[f"b{i}" for i in range(9)]])
+        out = guided_app.details_from_onboard(data)
+        self.assertEqual(out["welcome"], ["Path: blocked"])
+        self.assertEqual(len(out["discovery"]), guided_app.MAX_DETAIL_ITEMS)
+        self.assertEqual(out["discovery"][0], "Safety blocker: a <b>")
+        page = guided_app.render(details=out)
+        self.assertIn("&lt;b&gt;", page)
+        self.assertNotIn("\x1b", page)
+
+    def test_preview_revision_and_local_only_wording(self):
+        out = guided_app.details_from_preview_evidence(PREVIEW)
+        self.assertEqual(out, {"preview": ["Revision: " + "b" * 40, "Local disposable preview, not deployable"]})
+        page = guided_app.render({"preview": "ready"}, details=out)
+        self.assertIn("Revision: " + "b" * 40, page)
+        self.assertNotIn("complete", page.lower().replace("not complete", ""))
+
+    def test_collect_statuses_merges_with_journey_and_refuses_bad_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            j, o, p = (Path(tmp) / n for n in ("j.json", "o.json", "p.json"))
+            j.write_text(json.dumps(journey(blockers=["from journey"])), encoding="utf-8")
+            o.write_text(json.dumps(onboard(safety_blockers=["from onboard"])), encoding="utf-8")
+            p.write_text(json.dumps(PREVIEW), encoding="utf-8")
+            details: dict = {}
+            guided_app.collect_statuses(None, str(j), None, preview_evidence=str(p), onboard=str(o), details=details)
+            self.assertEqual(details["discovery"], ["from journey", "Safety blocker: from onboard"])
+            self.assertEqual(details["welcome"], ["Path: create"])
+            self.assertEqual(details["preview"][0], "Revision: " + "b" * 40)
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps({**PREVIEW, "deployable": True}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                guided_app.collect_statuses(None, None, None, preview_evidence=str(bad), details={})
+            bad.write_text(json.dumps(onboard(path="start")), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                guided_app.collect_statuses(None, None, None, onboard=str(bad), details={})
+
+
 if __name__ == "__main__":
     unittest.main()

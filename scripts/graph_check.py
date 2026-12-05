@@ -9,6 +9,9 @@ reports the critical path over ``depends_on`` (longest total effort, ties broken
 
 ``--impact ID`` additionally reports the blast radius of changing one node: its ancestors (the ``satisfies`` chain),
 descendants (nodes that transitively satisfy it), dependents (transitive reverse ``depends_on``) and the work units to re-verify.
+
+``--forecast`` additionally reports, per work unit, its earliest finish, latest finish and slack (0 means critical) over
+``depends_on`` edges between work units; work units in or behind a dependency cycle are listed as unscheduled.
 """
 
 from __future__ import annotations
@@ -252,17 +255,53 @@ def impact(report: dict, node_id: str) -> dict:
             "dependents": sorted(depended), "work_units": wus}
 
 
+def forecast(report: dict) -> dict:
+    """Per-work-unit earliest/latest finish and slack over ``depends_on`` edges between work units.
+
+    Work units in or behind a dependency cycle cannot be scheduled and are listed as ``unscheduled``.
+    """
+    nodes = {n["id"]: n for n in report["nodes"]}
+    deps = {i: sorted(set(n.get("depends_on", []))) for i, n in nodes.items()}
+    blocked = set(_cycle_nodes(deps))
+    changed = True
+    while changed:
+        changed = False
+        for i in deps:
+            if i not in blocked and any(d in blocked for d in deps[i]):
+                blocked.add(i)
+                changed = True
+    wu = {i for i, n in nodes.items() if n["kind"] == "wu"}
+    unscheduled = sorted(wu & blocked)
+    wdeps = {i: [d for d in deps[i] if d in wu] for i in wu - blocked}
+    effort = {i: nodes[i].get("effort", 0) for i in wdeps}
+    early: dict[str, int] = {}
+    order = _topological(wdeps, set())
+    for i in order:
+        early[i] = max((early[d] for d in wdeps[i]), default=0) + effort[i]
+    total = max(early.values(), default=0)
+    late: dict[str, int] = {}
+    for i in reversed(order):
+        later = [late[j] - effort[j] for j in order if i in wdeps[j]]
+        late[i] = min(later, default=total)
+    rows = [{"id": i, "earliest_finish": early[i], "latest_finish": late[i], "slack": late[i] - early[i]}
+            for i in sorted(order)]
+    return {"total_effort": total, "work_units": rows, "unscheduled": unscheduled}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Read-only product graph check.")
     parser.add_argument("report", help="graph report JSON file")
     parser.add_argument("--json", action="store_true", help="emit machine-readable output")
     parser.add_argument("--impact", metavar="ID", help="also report what changing this node touches")
+    parser.add_argument("--forecast", action="store_true", help="also report per-work-unit finish times and slack")
     args = parser.parse_args(argv)
     try:
         report = load_report(Path(args.report))
         result = evaluate(report)
         if args.impact is not None:
             result["impact"] = impact(report, args.impact)
+        if args.forecast:
+            result["forecast"] = forecast(report)
     except ValueError as exc:
         print(f"graph-check: UNABLE TO VERIFY ({exc})", file=sys.stderr)
         return 2
@@ -278,6 +317,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"impact of {im['node']}:")
             for key in ("ancestors", "descendants", "dependents", "work_units"):
                 print(f"  {key}: {', '.join(im[key]) or '-'}")
+        if "forecast" in result:
+            fc = result["forecast"]
+            print(f"forecast: total effort {fc['total_effort']}")
+            for row in fc["work_units"]:
+                print(f"  {row['id']}: finish {row['earliest_finish']}..{row['latest_finish']}, slack {row['slack']}")
+            if fc["unscheduled"]:
+                print(f"  unscheduled (cycle): {', '.join(fc['unscheduled'])}")
     return 1 if result["problems"] else 0
 
 

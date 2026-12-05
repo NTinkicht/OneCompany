@@ -255,6 +255,39 @@ class GraphCheckTests(unittest.TestCase):
         self.assertNotIn("impact", plain.stdout)
         self.assertNotIn("impact", json.loads(self.run_cli(base(), "--json").stdout))
 
+    def forecast(self, report):
+        r = self.run_cli(report, "--forecast", "--json")
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        return json.loads(r.stdout)["forecast"]
+
+    def test_forecast_gives_critical_units_zero_slack_and_short_branch_the_exact_difference(self):
+        fc = self.forecast(base())
+        self.assertEqual(fc["total_effort"], 5)
+        self.assertEqual(fc["work_units"], [
+            {"id": "w1", "earliest_finish": 2, "latest_finish": 2, "slack": 0},
+            {"id": "w2", "earliest_finish": 5, "latest_finish": 5, "slack": 0},
+            {"id": "w3", "earliest_finish": 3, "latest_finish": 5, "slack": 2}])
+        self.assertEqual(fc["unscheduled"], [])
+
+    def test_forecast_is_independent_of_node_order(self):
+        reversed_nodes = list(reversed(nodes()))
+        self.assertEqual(self.forecast(base()), self.forecast(base(nodes=reversed_nodes)))
+
+    def test_forecast_lists_cycle_members_and_their_dependents_as_unscheduled(self):
+        ns = nodes() + [node("c1", "wu", "a", ["c2"]), node("c2", "wu", "a", ["c1"]), node("c3", "wu", "a", ["c1"])]
+        fc = self.forecast(base(nodes=ns))
+        self.assertEqual(fc["unscheduled"], ["c1", "c2", "c3"])
+        self.assertEqual([r["id"] for r in fc["work_units"]], ["w1", "w2", "w3"])
+
+    def test_output_is_unchanged_without_forecast(self):
+        r = self.run_cli(base(), "--json")
+        self.assertNotIn("forecast", json.loads(r.stdout))
+        self.assertNotIn("forecast", self.run_cli(base()).stdout)
+
+    def test_forecast_text_output_names_slack(self):
+        out = self.run_cli(base(), "--forecast").stdout
+        self.assertIn("w3: finish 3..5, slack 2", out)
+
 
 if __name__ == "__main__":
     unittest.main()

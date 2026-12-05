@@ -10,7 +10,7 @@ command (OC-P1-12 slice, #665), and (f) a ``VERSION`` that is not plain MAJOR.MI
 or has no matching ``## <VERSION>`` heading in ``CHANGELOG.md`` (OC-P1-12, #667).
 (g) required pages that ``docs/INDEX.md`` does not link, or a README that does not link the
 index (OC-P1-12, #669), and (h) relative markdown links whose ``#fragment`` names no heading in
-the target page (OC-P1-12, #679).
+the target page (OC-P1-12, #679), and any other top-level ``docs/*.md`` page the index does not link (OC-P1-12, #709).
 No network, no writes.
 Exit 0 clean, 1 findings, 2 unable to verify.
 """
@@ -387,6 +387,12 @@ def unindexed(root: Path) -> list[str]:
     indexed = _linked(root, INDEX)
     for rel in REQUIRED:
         if rel not in ("README.md", INDEX) and (base / rel).resolve() not in indexed:
+            out.append(f"{INDEX} does not link {rel}")
+    docs = base / "docs"
+    for page in sorted(docs.glob("*.md")) if docs.is_dir() else []:
+        rel = f"docs/{page.name}"
+        if rel not in REQUIRED and page.name != "INDEX.md" and page.is_file() and not page.is_symlink() \
+                and page.resolve() not in indexed:
             out.append(f"{INDEX} does not link {rel}")
     return out
 

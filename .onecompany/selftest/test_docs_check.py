@@ -42,6 +42,15 @@ class DocsCheckTests(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)["unindexed"], ["docs/INDEX.md does not link docs/GUIDED-APP.md"])
         self.assertIn("UNINDEXED docs/INDEX.md does not link docs/GUIDED-APP.md", self.run_cli().stdout)
 
+    def test_unlinked_non_required_docs_page_fails_and_linked_control_passes(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        (self.tmp / "docs" / "EXTRA.md").write_text("# Extra\n")
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["unindexed"], ["docs/INDEX.md does not link docs/EXTRA.md"])
+        self.index.write_text(self.index.read_text() + "[Extra](EXTRA.md)\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+
     def test_readme_without_index_link_fails(self):
         self.readme.write_text("run `python onecompany.py alpha` and `python onecompany.py beta-check`\n")
         r = self.run_cli("--json")
@@ -59,6 +68,8 @@ class DocsCheckTests(unittest.TestCase):
 
     def _anchor_pages(self, other: str, link: str):
         (self.tmp / "docs" / "OTHER.md").write_text(other)
+        if "[other](OTHER.md)" not in self.index.read_text():  # every top-level page must be indexed (#709)
+            self.index.write_text(self.index.read_text() + "[other](OTHER.md)\n")
         base = "\n".join(l for l in self.readme.read_text().splitlines() if not l.startswith("[x]("))
         self.readme.write_text(base + f"\n[x]({link})\n")
 

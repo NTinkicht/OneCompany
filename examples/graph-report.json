@@ -1,0 +1,13 @@
+{
+  "revision": "1111111111111111111111111111111111111111",
+  "change_base": "1111111111111111111111111111111111111111",
+  "nodes": [
+    {"id": "OBJ-1", "kind": "objective", "satisfies": null, "effort": 0, "priority": "P0"},
+    {"id": "FEAT-1", "kind": "feature", "satisfies": "OBJ-1", "effort": 0, "priority": "P0"},
+    {"id": "REQ-1", "kind": "requirement", "satisfies": "FEAT-1", "effort": 0, "priority": "P0"},
+    {"id": "AC-1", "kind": "ac", "satisfies": "REQ-1", "effort": 0, "priority": "P0"},
+    {"id": "WU-1", "kind": "wu", "satisfies": "AC-1", "effort": 2, "priority": "P0", "status": "done", "issue": 101, "pr": 102, "test": "tests/test_example_one.py"},
+    {"id": "WU-2", "kind": "wu", "satisfies": "AC-1", "depends_on": ["WU-1"], "effort": 3, "priority": "P0", "status": "in_progress", "issue": 103},
+    {"id": "WU-3", "kind": "wu", "satisfies": "AC-1", "depends_on": ["WU-1"], "effort": 1, "priority": "P1", "status": "planned"}
+  ]
+}

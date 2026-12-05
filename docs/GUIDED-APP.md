@@ -38,6 +38,8 @@ With `--mission-truth`, the Mission Control screen also lists one line of work-u
 
 With `--brief-status`, the Brief screen also lists up to five bounded "Blocked" and "Still needed" lines from the summary (blockers first).
 
+With `--team`, the Team screen also says how many assignments are proposed (always "none qualified") and lists up to five roles whose actor is BLOCKED.
+
 With `--ac-coverage`, the Quality screen also shows how many approved acceptance criteria are covered and lists up to five uncovered criterion ids.
 
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,

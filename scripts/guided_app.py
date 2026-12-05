@@ -312,7 +312,10 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
         if details is not None:
             details.update(details_from_ac_coverage(report))
     if team:
-        statuses = {**statuses, **statuses_from_team(read_json_file(Path(team), "team"))}
+        proposal = read_json_file(Path(team), "team")
+        statuses = {**statuses, **statuses_from_team(proposal)}
+        if details is not None:
+            details.update(details_from_team(proposal))
     if brief_status:
         summary = read_json_file(Path(brief_status), "brief-status")
         statuses = {**statuses, **statuses_from_brief_status(summary)}
@@ -389,6 +392,18 @@ def statuses_from_team(data: object) -> dict[str, str]:
     if not rows:
         return {}
     return {"team": "error" if blocked else "ready"}
+
+
+def details_from_team(data: object) -> dict[str, list[str]]:
+    """Team reasons from a proposal statuses_from_team already accepted: count (never qualified) and bounded blocked roles."""
+    rows = data["assignments"] if isinstance(data, dict) else []
+    if not rows:
+        return {}
+    lines = [f"{len(rows)} proposed assignments, none qualified"]
+    blocked = [" ".join("".join(c if c.isprintable() else " " for c in str(r.get("role", ""))).split())[:MAX_DETAIL_CHARS]
+               for r in rows if r["actor"].startswith("BLOCKED")]
+    lines += [f"Blocked role: {b}" for b in [b for b in blocked if b][:MAX_DETAIL_ITEMS]]
+    return {"team": lines}
 
 
 BRIEF_STAGES = {"BLOCKED": "error", "DRAFT_INCOMPLETE": "ready", "DRAFT_COMPLETE_NOT_APPROVED": "ready"}

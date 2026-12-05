@@ -196,6 +196,65 @@ class GraphCheckTests(unittest.TestCase):
             ns[4][field] = value
             self.assert_unverifiable(base(nodes=ns))
 
+    def impact(self, report, node_id):
+        r = self.run_cli(report, "--impact", node_id, "--json")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return json.loads(r.stdout)["impact"]
+
+    def test_impact_of_a_work_unit_lists_transitive_dependents(self):
+        ns = nodes() + [node("w4", "wu", "a", ["w2"])]
+        self.assertEqual(self.impact(base(nodes=ns), "w1"), {
+            "node": "w1", "ancestors": ["a", "f", "o", "r"], "descendants": [],
+            "dependents": ["w2", "w3", "w4"], "work_units": ["w1", "w2", "w3", "w4"]})
+        self.assertEqual(self.impact(base(nodes=ns), "w2")["dependents"], ["w4"])
+
+    def test_impact_of_a_requirement_lists_descendants_and_ancestors(self):
+        im = self.impact(base(), "r")
+        self.assertEqual(im["ancestors"], ["f", "o"])
+        self.assertEqual(im["descendants"], ["a", "w1", "w2", "w3"])
+        self.assertEqual(im["dependents"], [])
+        self.assertEqual(im["work_units"], ["w1", "w2", "w3"])
+
+    def test_impact_of_a_leaf_with_nothing_downstream_is_empty(self):
+        im = self.impact(base(), "w3")
+        self.assertEqual((im["descendants"], im["dependents"], im["work_units"]), ([], [], ["w3"]))
+
+    def test_impact_work_units_exclude_children_of_dependents(self):
+        ns = nodes() + [node("a2", "ac", "r", ["w1"]), node("w5", "wu", "a2")]
+        im = self.impact(base(nodes=ns), "w1")
+        self.assertEqual(im["dependents"], ["a2", "w2", "w3"])
+        self.assertEqual(im["work_units"], ["w1", "w2", "w3"])
+
+    def test_impact_work_units_include_dependents_of_descendants(self):
+        ns = nodes() + [node("r2", "requirement", "f"), node("a3", "ac", "r2"), node("w4", "wu", "a3", ["w1"])]
+        im = self.impact(base(nodes=ns), "r")
+        self.assertEqual(im["dependents"], [])
+        self.assertEqual(im["work_units"], ["w1", "w2", "w3", "w4"])
+
+    def test_impact_terminates_on_a_cycle_and_lists_the_node_as_its_own_dependent(self):
+        ns = nodes()
+        ns[4]["depends_on"] = ["w2"]
+        r = self.run_cli(base(nodes=ns), "--impact", "w1", "--json")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        im = json.loads(r.stdout)["impact"]
+        self.assertEqual(im["dependents"], ["w1", "w2", "w3"])
+        self.assertNotIn("w1", im["ancestors"] + im["descendants"])
+
+    def test_impact_unknown_or_empty_id_is_unverifiable(self):
+        for bad in ("nope", ""):
+            r = self.run_cli(base(), "--impact", bad)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("UNABLE TO VERIFY", r.stderr)
+
+    def test_impact_text_output_and_default_output_unchanged(self):
+        r = self.run_cli(base(), "--impact", "r")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("impact of r:", r.stdout)
+        self.assertIn("  descendants: a, w1, w2, w3", r.stdout)
+        plain = self.run_cli(base())
+        self.assertNotIn("impact", plain.stdout)
+        self.assertNotIn("impact", json.loads(self.run_cli(base(), "--json").stdout))
+
 
 if __name__ == "__main__":
     unittest.main()

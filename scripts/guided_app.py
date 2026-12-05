@@ -141,6 +141,13 @@ def details_from_journey(data: object) -> dict[str, list[str]]:
         names = [name for name in ANSWER_NAMES if name in missing]
         if names:
             out["brief"] = [f"Answer still needed: {name.replace('_', ' ')}" for name in names]
+    action = data.get("next_action") if isinstance(data, dict) else None
+    if action is not None:
+        if not isinstance(action, str):
+            raise ValueError("journey: next_action must be a string")
+        clean = " ".join("".join(c if c.isprintable() else " " for c in action).split())[:MAX_DETAIL_CHARS]
+        if clean and "build" in JOURNEY_STATUSES.get(data.get("stage"), {}):
+            out["build"] = [f"Next: {clean}"]
     return out
 
 

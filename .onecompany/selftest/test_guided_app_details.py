@@ -106,6 +106,24 @@ class JourneyDetailTests(unittest.TestCase):
         self.assertNotIn("\x1b", page)
         self.assertNotIn("<img", page)
 
+    def test_build_shows_bounded_next_action_only_when_build_is_ready(self):
+        ready = journey("PROPOSAL_READY_NOT_APPROVED", next_action="Approve one\x1b[0m <b>WU</b>\n" + "x" * 300)
+        got = guided_app.details_from_journey(ready)["build"]
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith("Next: Approve one"))
+        self.assertNotIn("\x1b", got[0])
+        self.assertLessEqual(len(got[0]), len("Next: ") + guided_app.MAX_DETAIL_CHARS)
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "j.json"
+            f.write_text(json.dumps(ready), encoding="utf-8")
+            page = guided_app.build_page(None, str(f), None)
+            self.assertIn("&lt;b&gt;WU&lt;/b&gt;", page)
+            self.assertNotIn("<b>WU</b>", page)
+        self.assertNotIn("build", guided_app.details_from_journey(journey("BLOCKED", next_action="Resolve it")))
+        self.assertNotIn("build", guided_app.details_from_journey(journey("PROPOSAL_READY_NOT_APPROVED", next_action="  ")))
+        with self.assertRaises(ValueError):
+            guided_app.details_from_journey(journey("PROPOSAL_READY_NOT_APPROVED", next_action=["x"]))
+
     def test_malformed_detail_fields_are_refused(self):
         for extra in ({"blockers": "nope"}, {"blockers": [1]}, {"missing_required_answers": {"a": 1}},
                       {"missing_required_answers": [None]}):

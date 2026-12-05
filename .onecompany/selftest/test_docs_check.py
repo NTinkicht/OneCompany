@@ -312,7 +312,8 @@ class DocsCheckTests(unittest.TestCase):
 
     def test_real_examples_page_names_every_example_file_and_is_indexed(self):
         text = (ROOT / "docs" / "EXAMPLES.md").read_text()
-        files = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "examples").rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+        tracked = subprocess.run(["git", "ls-files", "examples"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        files = sorted(tracked.split())
         self.assertTrue(files)
         self.assertEqual([f for f in files if f"`{f}`" not in text], [])
         self.assertIn("(EXAMPLES.md)", (ROOT / "docs" / "INDEX.md").read_text())

@@ -21,7 +21,7 @@ No paid service is required. A paid provider is optional, off by default and nee
 ## Versions and control-plane files
 
 - `VERSION` is plain `MAJOR.MINOR.PATCH` and every release has a matching `## <VERSION>` heading in `CHANGELOG.md`; `python onecompany.py docs-check` enforces both.
-- Control-plane files under `.onecompany/` carry their own `schema_version` (currently `1.0`). A project keeps its own policy values when upgrading; add new structure and do not reset them, as described in [Upgrading](UPGRADING.md).
+- Control-plane files under `.onecompany/` carry their own format version, declared per file (for example `schema_version` in `governance.json`, or `version` in `patterns.json`); there is no single global version, so compare each file against the target release. A project keeps its own policy values when upgrading; add new structure and do not reset them, as described in [Upgrading](UPGRADING.md).
 - A change that alters permissions, spending, unattended execution or merge authority is a governance change and is called out in `CHANGELOG.md`. Treat it as high impact even in a patch release.
 - An `Unreleased` section in `CHANGELOG.md` is not part of any release.
 

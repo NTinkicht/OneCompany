@@ -19,6 +19,36 @@ def brief(stage="DRAFT_INCOMPLETE", **extra):
     return {"stage": stage, "approved": False, "missing": [], "blockers": [], **extra}
 
 
+def team(*rows, **extra):
+    return {"proposal_only": True, "authorization": "NOT_GRANTED", "additional_spend": 0,
+            "assignments": [{"role": r, "actor": a, "status": "UNQUALIFIED"} for r, a in rows], **extra}
+
+
+class TeamDetailTests(unittest.TestCase):
+    def test_count_and_blocked_roles_and_bounds(self):
+        data = team(("implementer", "codex"), ("independent_reviewer", "BLOCKED: no reviewer"))
+        self.assertEqual(guided_app.details_from_team(data),
+                         {"team": ["2 proposed assignments, none qualified", "Blocked role: independent_reviewer"]})
+        many = team(*[(f"r{i}", "BLOCKED") for i in range(20)])
+        self.assertEqual(len(guided_app.details_from_team(many)["team"]), 1 + guided_app.MAX_DETAIL_ITEMS)
+        self.assertEqual(guided_app.details_from_team(team()), {})  # positive control: nothing proposed
+
+    def test_escaped_and_wired_and_bad_proposal_refused(self):
+        page = guided_app.render(details=guided_app.details_from_team(team(("<b>x</b>\x1b", "BLOCKED"))))
+        self.assertNotIn("<b>x", page)
+        self.assertIn("&lt;b&gt;", page)
+        self.assertNotIn("\x1b", page)
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "t.json"
+            good.write_text(json.dumps(team(("implementer", "codex"))), encoding="utf-8")
+            details: dict = {}
+            self.assertEqual(guided_app.collect_statuses(None, None, None, team=str(good), details=details), {"team": "ready"})
+            self.assertEqual(details["team"], ["1 proposed assignments, none qualified"])
+            good.write_text(json.dumps(team(("implementer", "codex"), authorization="GRANTED")), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                guided_app.collect_statuses(None, None, None, team=str(good), details={})
+
+
 class BriefStatusDetailTests(unittest.TestCase):
     def test_blockers_then_missing_are_listed_and_bounded(self):
         data = brief("BLOCKED", blockers=["Brief file unreadable"], missing=["outcome"])

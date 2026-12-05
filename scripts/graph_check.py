@@ -6,6 +6,9 @@ objective|feature|requirement|ac|wu, "satisfies": id|null, "depends_on": [id], "
 Rejects dependency cycles, a change edited from a stale revision, a node that satisfies the wrong
 kind of parent, requirements/ACs nobody builds on, and a node that depends on a lower-priority node;
 reports the critical path over ``depends_on`` (longest total effort, ties broken by id). No network, no writes, no clock.
+
+``--impact ID`` additionally reports the blast radius of changing one node: its ancestors (the ``satisfies`` chain),
+descendants (nodes that transitively satisfy it), dependents (transitive reverse ``depends_on``) and the work units to re-verify.
 """
 
 from __future__ import annotations
@@ -209,13 +212,54 @@ def evaluate(report: dict) -> dict:
     return {"nodes": len(nodes), "critical_path": path, "problems": problems}
 
 
+def impact(report: dict, node_id: str) -> dict:
+    """Blast radius of changing ``node_id``; sorted lists, terminates on cycles, never includes the node itself."""
+    nodes = {n["id"]: n for n in report["nodes"]}
+    if node_id not in nodes:
+        raise ValueError(f"unknown node: {node_id}")
+    parent_of = {i: n.get("satisfies") for i, n in nodes.items()}
+    children: dict[str, list[str]] = {i: [] for i in nodes}
+    dependents: dict[str, list[str]] = {i: [] for i in nodes}
+    for i, n in nodes.items():
+        if n.get("satisfies") is not None:
+            children[n["satisfies"]].append(i)
+        for d in n.get("depends_on", []):
+            dependents[d].append(i)
+
+    def closure(start: str, edges) -> set[str]:
+        seen: set[str] = set()
+        stack = list(edges(start))
+        while stack:
+            cur = stack.pop()
+            if cur not in seen:
+                seen.add(cur)
+                stack.extend(edges(cur))
+        seen.discard(start)
+        return seen
+
+    ancestors = closure(node_id, lambda i: [parent_of[i]] if parent_of[i] is not None else [])
+    descendants = closure(node_id, lambda i: children[i])
+    depended = closure(node_id, lambda i: dependents[i])
+    # Work units to re-verify: the node, its descendants, its dependents and the dependents' own descendants.
+    reach = {node_id} | descendants | depended
+    for i in sorted(depended):
+        reach |= closure(i, lambda j: children[j])
+    wus = sorted(i for i in reach if nodes[i]["kind"] == "wu")
+    return {"node": node_id, "ancestors": sorted(ancestors), "descendants": sorted(descendants),
+            "dependents": sorted(depended), "work_units": wus}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Read-only product graph check.")
     parser.add_argument("report", help="graph report JSON file")
     parser.add_argument("--json", action="store_true", help="emit machine-readable output")
+    parser.add_argument("--impact", metavar="ID", help="also report what changing this node touches")
     args = parser.parse_args(argv)
     try:
-        result = evaluate(load_report(Path(args.report)))
+        report = load_report(Path(args.report))
+        result = evaluate(report)
+        if args.impact is not None:
+            result["impact"] = impact(report, args.impact)
     except ValueError as exc:
         print(f"graph-check: UNABLE TO VERIFY ({exc})", file=sys.stderr)
         return 2
@@ -226,6 +270,11 @@ def main(argv: list[str] | None = None) -> int:
               f"{len(result['problems'])} problems")
         for item in result["problems"]:
             print(f"  {item}")
+        if "impact" in result:
+            im = result["impact"]
+            print(f"impact of {im['node']}:")
+            for key in ("ancestors", "descendants", "dependents", "work_units"):
+                print(f"  {key}: {', '.join(im[key]) or '-'}")
     return 1 if result["problems"] else 0
 
 

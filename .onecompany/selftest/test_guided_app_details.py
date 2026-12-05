@@ -135,3 +135,43 @@ class AcCoverageDetailTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def truth(*rows):
+    return {"schema": guided_app.MISSION_SCHEMA, "authority_granted": False,
+            "work_units": [{"id": i, "state": s} for i, s in rows]}
+
+
+class MissionTruthDetailTests(unittest.TestCase):
+    def test_counts_and_unverified_ids_listed_and_bounded(self):
+        data = truth(("a-1", "OPEN"), ("a-2", "OPEN"), ("b-1", "DRIFT"), ("c-1", "BLOCKED"), ("d-1", "UNABLE_TO_VERIFY"))
+        lines = guided_app.details_from_mission_truth(data)["mission-control"]
+        self.assertEqual(lines[0], "Work units: 1 blocked, 1 drift, 2 open, 1 unable to verify")
+        self.assertEqual(lines[1:], ["Blocked: c-1", "Drift: b-1", "Unable to verify: d-1"])
+        many = truth(*[(f"w{i}", "DRIFT") for i in range(20)])
+        self.assertEqual(len(guided_app.details_from_mission_truth(many)["mission-control"]), 1 + guided_app.MAX_DETAIL_ITEMS)
+        self.assertEqual(guided_app.details_from_mission_truth(truth(("a", "VERIFIED_MERGED"))),
+                         {"mission-control": ["Work units: 1 verified merged"]})  # positive control: no ids
+        self.assertEqual(guided_app.details_from_mission_truth(truth()), {})
+
+    def test_malformed_id_ignored_not_echoed_and_no_complete_wording(self):
+        data = truth(("<script>x</script>", "DRIFT"), ("ok-1", "DRIFT"), ("x\x1b[31m", "BLOCKED"))
+        details = guided_app.details_from_mission_truth(data)
+        self.assertEqual(details["mission-control"][1:], ["Drift: ok-1"])
+        page = guided_app.render(guided_app.statuses_from_mission_truth(data), details=details)
+        self.assertNotIn("<script", page)
+        self.assertNotIn("\x1b", page)
+        self.assertIn("<li>Drift: ok-1</li>", page)
+        self.assertNotIn("complete", "".join(details["mission-control"]).lower())
+
+    def test_collect_statuses_wires_details_and_still_refuses_bad_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "m.json"
+            good.write_text(json.dumps(truth(("b-1", "DRIFT"))), encoding="utf-8")
+            details: dict = {}
+            self.assertEqual(guided_app.collect_statuses(None, None, str(good), details=details), {"mission-control": "error"})
+            self.assertEqual(details["mission-control"], ["Work units: 1 drift", "Drift: b-1"])
+            bad = Path(tmp) / "x.json"
+            bad.write_text(json.dumps(truth(("b-1", "NOPE"))), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                guided_app.collect_statuses(None, None, str(bad), details={})

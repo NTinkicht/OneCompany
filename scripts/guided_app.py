@@ -300,7 +300,10 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
     if journey:
         statuses = read_journey(Path(journey), details)
     if onboard:
-        statuses = {**statuses, **statuses_from_onboard(read_json_file(Path(onboard), "onboard"))}
+        report = read_json_file(Path(onboard), "onboard")
+        statuses = {**statuses, **statuses_from_onboard(report)}
+        if details is not None:
+            merge_details(details, details_from_onboard(report))
     if mission_truth:
         truth = read_json_file(Path(mission_truth), "mission-truth")
         statuses = {**statuses, **statuses_from_mission_truth(truth)}
@@ -322,7 +325,10 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
         if details is not None:
             details.update(details_from_brief_status(summary))
     if preview_evidence:
-        statuses = {**statuses, **statuses_from_preview_evidence(read_json_file(Path(preview_evidence), "preview-evidence"))}
+        evidence = read_json_file(Path(preview_evidence), "preview-evidence")
+        statuses = {**statuses, **statuses_from_preview_evidence(evidence)}
+        if details is not None:
+            details.update(details_from_preview_evidence(evidence))
     if not isinstance(statuses, dict):
         raise ValueError("status file must be a JSON object")
     return statuses
@@ -473,6 +479,29 @@ def statuses_from_onboard(data: object) -> dict[str, str]:
     if path == "blocked":
         return {"welcome": "error", "discovery": "error"}
     return {"welcome": "ready", "discovery": "error" if blockers else "ready"}
+
+
+def details_from_onboard(data: object) -> dict[str, list[str]]:
+    """Welcome path and bounded Discovery safety blockers from a report statuses_from_onboard already accepted."""
+    journey = data["journey"]
+    out: dict[str, list[str]] = {"welcome": [f"Path: {journey['path']}"]}
+    clean = [" ".join("".join(c if c.isprintable() else " " for c in b).split())[:MAX_DETAIL_CHARS]
+             for b in journey["safety_blockers"]]
+    clean = [f"Safety blocker: {b}" for b in clean if b][:MAX_DETAIL_ITEMS]
+    if clean:
+        out["discovery"] = clean
+    return out
+
+
+def details_from_preview_evidence(data: object) -> dict[str, list[str]]:
+    """Preview scope from evidence statuses_from_preview_evidence already accepted: exact revision, local only."""
+    return {"preview": [f"Revision: {data['revision']}", "Local disposable preview, not deployable"]}
+
+
+def merge_details(details: dict, new: dict[str, list[str]]) -> None:
+    """Add reasons without discarding those another input already supplied for the same screen."""
+    for key, lines in new.items():
+        details[key] = ([*details.get(key, []), *lines])[:MAX_DETAIL_ITEMS]
 
 
 def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,

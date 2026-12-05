@@ -288,6 +288,21 @@ class DocsCheckTests(unittest.TestCase):
             self.assertIn(needle, text)
         self.assertIn("(SUPPORT.md)", (ROOT / "docs" / "INDEX.md").read_text())
 
+    def test_missing_compatibility_page_is_required_and_reported(self):
+        self.assertIn("docs/COMPATIBILITY.md", docs_check.REQUIRED)
+        (self.tmp / "docs" / "COMPATIBILITY.md").unlink()
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["required_missing"], ["docs/COMPATIBILITY.md"])
+
+    def test_real_compatibility_page_is_indexed_and_matches_doctor(self):
+        text = (ROOT / "docs" / "COMPATIBILITY.md").read_text()
+        doctor = (ROOT / "scripts" / "doctor.py").read_text()
+        self.assertIn("sys.version_info >= (3, 10)", doctor)
+        for needle in ("3.10", "`git`", "`gh`", "python onecompany.py doctor", "CHANGELOG.md", "schema_version", "No paid service"):
+            self.assertIn(needle, text)
+        self.assertIn("(COMPATIBILITY.md)", (ROOT / "docs" / "INDEX.md").read_text())
+
     def test_broken_link_fails_but_external_and_anchor_pass(self):
         self.readme.write_text(self.readme.read_text() + "[x](docs/GONE.md) [y](https://example.com/a) [z](#top) [ok](docs/FAQ.md#q)\n")
         out = json.loads(self.run_cli("--json").stdout)

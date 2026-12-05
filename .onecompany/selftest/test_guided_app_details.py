@@ -133,8 +133,6 @@ class AcCoverageDetailTests(unittest.TestCase):
             self.assertNotIn("Covered", refused.stdout)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 def truth(*rows):
@@ -175,3 +173,7 @@ class MissionTruthDetailTests(unittest.TestCase):
             bad.write_text(json.dumps(truth(("b-1", "NOPE"))), encoding="utf-8")
             with self.assertRaises(ValueError):
                 guided_app.collect_statuses(None, None, str(bad), details={})
+
+
+if __name__ == "__main__":
+    unittest.main()

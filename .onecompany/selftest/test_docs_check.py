@@ -303,6 +303,22 @@ class DocsCheckTests(unittest.TestCase):
             self.assertIn(needle, text)
         self.assertIn("(COMPATIBILITY.md)", (ROOT / "docs" / "INDEX.md").read_text())
 
+    def test_missing_examples_page_is_required_and_reported(self):
+        self.assertIn("docs/EXAMPLES.md", docs_check.REQUIRED)
+        (self.tmp / "docs" / "EXAMPLES.md").unlink()
+        r = self.run_cli("--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["required_missing"], ["docs/EXAMPLES.md"])
+
+    def test_real_examples_page_names_every_example_file_and_is_indexed(self):
+        text = (ROOT / "docs" / "EXAMPLES.md").read_text()
+        tracked = subprocess.run(["git", "ls-files", "examples"], cwd=ROOT, capture_output=True, text=True).stdout
+        files = sorted(tracked.split())
+        if not files:
+            self.skipTest("no tracked examples/ in this checkout (for example a bootstrapped project)")
+        self.assertEqual([f for f in files if f"`{f}`" not in text], [])
+        self.assertIn("(EXAMPLES.md)", (ROOT / "docs" / "INDEX.md").read_text())
+
     def test_broken_link_fails_but_external_and_anchor_pass(self):
         self.readme.write_text(self.readme.read_text() + "[x](docs/GONE.md) [y](https://example.com/a) [z](#top) [ok](docs/FAQ.md#q)\n")
         out = json.loads(self.run_cli("--json").stdout)

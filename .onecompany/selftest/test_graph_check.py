@@ -219,20 +219,26 @@ class GraphCheckTests(unittest.TestCase):
         im = self.impact(base(), "w3")
         self.assertEqual((im["descendants"], im["dependents"], im["work_units"]), ([], [], ["w3"]))
 
-    def test_impact_follows_a_dependent_to_its_children(self):
+    def test_impact_work_units_exclude_children_of_dependents(self):
         ns = nodes() + [node("a2", "ac", "r", ["w1"]), node("w5", "wu", "a2")]
         im = self.impact(base(nodes=ns), "w1")
         self.assertEqual(im["dependents"], ["a2", "w2", "w3"])
-        self.assertEqual(im["work_units"], ["w1", "w2", "w3", "w5"])
+        self.assertEqual(im["work_units"], ["w1", "w2", "w3"])
 
-    def test_impact_terminates_on_a_cycle_and_excludes_the_node_itself(self):
+    def test_impact_work_units_include_dependents_of_descendants(self):
+        ns = nodes() + [node("r2", "requirement", "f"), node("a3", "ac", "r2"), node("w4", "wu", "a3", ["w1"])]
+        im = self.impact(base(nodes=ns), "r")
+        self.assertEqual(im["dependents"], [])
+        self.assertEqual(im["work_units"], ["w1", "w2", "w3", "w4"])
+
+    def test_impact_terminates_on_a_cycle_and_lists_the_node_as_its_own_dependent(self):
         ns = nodes()
         ns[4]["depends_on"] = ["w2"]
         r = self.run_cli(base(nodes=ns), "--impact", "w1", "--json")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         im = json.loads(r.stdout)["impact"]
-        self.assertEqual(im["dependents"], ["w2", "w3"])
-        self.assertNotIn("w1", im["dependents"])
+        self.assertEqual(im["dependents"], ["w1", "w2", "w3"])
+        self.assertNotIn("w1", im["ancestors"] + im["descendants"])
 
     def test_impact_unknown_or_empty_id_is_unverifiable(self):
         for bad in ("nope", ""):

@@ -213,7 +213,7 @@ def evaluate(report: dict) -> dict:
 
 
 def impact(report: dict, node_id: str) -> dict:
-    """Blast radius of changing ``node_id``; sorted lists, terminates on cycles, never includes the node itself."""
+    """Blast radius of changing ``node_id``; sorted lists, terminates on cycles, never lists the node as its own ancestor or descendant."""
     nodes = {n["id"]: n for n in report["nodes"]}
     if node_id not in nodes:
         raise ValueError(f"unknown node: {node_id}")
@@ -226,7 +226,7 @@ def impact(report: dict, node_id: str) -> dict:
         for d in n.get("depends_on", []):
             dependents[d].append(i)
 
-    def closure(start: str, edges) -> set[str]:
+    def closure(start: str, edges, keep_start: bool = False) -> set[str]:
         seen: set[str] = set()
         stack = list(edges(start))
         while stack:
@@ -234,16 +234,19 @@ def impact(report: dict, node_id: str) -> dict:
             if cur not in seen:
                 seen.add(cur)
                 stack.extend(edges(cur))
-        seen.discard(start)
+        if not keep_start:
+            seen.discard(start)
         return seen
 
     ancestors = closure(node_id, lambda i: [parent_of[i]] if parent_of[i] is not None else [])
     descendants = closure(node_id, lambda i: children[i])
-    depended = closure(node_id, lambda i: dependents[i])
-    # Work units to re-verify: the node, its descendants, its dependents and the dependents' own descendants.
+    # A node reached again through a dependency cycle is its own dependent.
+    depended = closure(node_id, lambda i: dependents[i], keep_start=True)
+    # Work units to re-verify: the node, its descendants and dependents, plus the dependents of those descendants
+    # (a changed child work unit invalidates whatever depends on it). Children of dependents are not included.
     reach = {node_id} | descendants | depended
-    for i in sorted(depended):
-        reach |= closure(i, lambda j: children[j])
+    for i in sorted(descendants):
+        reach |= closure(i, lambda j: dependents[j])
     wus = sorted(i for i in reach if nodes[i]["kind"] == "wu")
     return {"node": node_id, "ancestors": sorted(ancestors), "descendants": sorted(descendants),
             "dependents": sorted(depended), "work_units": wus}

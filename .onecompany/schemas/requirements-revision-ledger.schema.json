@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onecompany.dev/schemas/requirements-revision-ledger.schema.json",
+  "title": "OneCompany Requirements Revision Ledger",
+  "type": "object",
+  "required": ["schema_version", "requirements"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"type": "string"},
+    "requirements": {
+      "type": "object",
+      "propertyNames": {"pattern": "^(BR|UR|FR|NFR|SEC|DATA|OPS|UX|CON)-[0-9]{3,}$"},
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["revision", "digest"],
+          "properties": {
+            "revision": {"type": "integer", "minimum": 1},
+            "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

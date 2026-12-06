@@ -58,6 +58,13 @@ class InitProjectTests(unittest.TestCase):
         self.assertEqual(config["autonomy"]["level"], "L1")
         self.assertNotIn("@NTinkicht", (self.target / ".github/CODEOWNERS").read_text())
 
+    def test_initialization_empties_the_requirements_revision_ledger(self):
+        ledger = self.target / ".onecompany/requirements-revision-ledger.json"
+        self.assertTrue(json.loads(ledger.read_text())["requirements"], "template ledger must start populated (control)")
+        result = self.init("--repository", "example/copy", *ARGS)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(ledger.read_text())["requirements"], {})
+
     def test_source_repository_target_refused(self):
         self.refuse(["--repository", "NTinkicht/OneCompany", *ARGS], "must differ")
 

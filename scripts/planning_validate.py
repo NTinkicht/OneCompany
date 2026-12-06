@@ -2,6 +2,8 @@
 """Validate OneCompany portfolio taxonomy, requirements, risks, traceability, and execution planning."""
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import sys
 from typing import Any
@@ -22,6 +24,46 @@ PLANNING_TO_REQUIREMENT_RELATIONS = {"traces_to", "targets", "contains", "decomp
 
 
 _END = object()
+BASELINED = {"approved", "implemented", "verified"}
+LEDGER_FILE = "requirements-revision-ledger.json"
+
+
+def requirement_digest(req: dict[str, Any], ac_map: dict[str, dict[str, Any]]) -> str:
+    """Digest of a requirement's approved content: every field except revision and status, plus the full text of its acceptance criteria."""
+    body = {key: value for key, value in req.items() if key not in {"revision", "status"}}
+    body["_acceptance_criteria_content"] = {ac_id: {k: v for k, v in ac_map.get(ac_id, {}).items() if k != "status"} for ac_id in req.get("acceptance_criteria", [])}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")).hexdigest()
+
+
+def merged_ledger(requirements: list[dict[str, Any]], ac_map: dict[str, dict[str, Any]], existing: dict[str, Any]) -> dict[str, Any]:
+    """Ledger for --print-ledger: keeps every recorded revision (and retired requirements) and appends only a revision not yet recorded."""
+    recorded = existing.get("requirements", {}) if isinstance(existing, dict) else {}
+    out: dict[str, list[dict[str, Any]]] = {k: [dict(e) for e in v] for k, v in recorded.items() if isinstance(v, list)}
+    for req in requirements:
+        if req.get("status") not in BASELINED: continue
+        history = out.setdefault(req["id"], [])
+        if not history or history[-1].get("revision") != req.get("revision"):
+            history.append({"revision": req["revision"], "digest": requirement_digest(req, ac_map)})
+    return {"$schema": "./schemas/requirements-revision-ledger.schema.json", "schema_version": "1.0", "requirements": out}
+
+
+def revision_ledger_errors(requirement_map: dict[str, dict[str, Any]], ac_map: dict[str, dict[str, Any]], ledger: dict[str, Any]) -> list[str]:
+    """OC-P0-02: an approved requirement's content is immutable per revision; changing it needs a revision bump and a new ledger entry, and the revision never decreases."""
+    errors: list[str] = []; recorded = ledger.get("requirements", {}) if isinstance(ledger, dict) else {}
+    for req_id, req in requirement_map.items():
+        if req.get("status") not in BASELINED: continue
+        history = recorded.get(req_id) if isinstance(recorded, dict) else None
+        revision = req.get("revision")
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1: errors.append(f"{req_id}: baselined requirement needs an integer revision >= 1"); continue
+        if not isinstance(history, list) or not history or not all(isinstance(e, dict) and isinstance(e.get("revision"), int) and isinstance(e.get("digest"), str) for e in history):
+            errors.append(f"{req_id}: baselined requirement is not recorded in {LEDGER_FILE}"); continue
+        revisions = [e["revision"] for e in history]
+        if any(b <= a for a, b in zip(revisions, revisions[1:])): errors.append(f"{req_id}: ledger revisions must be strictly increasing"); continue
+        latest = history[-1]
+        if revision < latest["revision"]: errors.append(f"{req_id}: revision decreased from {latest['revision']} to {revision}")
+        elif revision > latest["revision"]: errors.append(f"{req_id}: revision {revision} has no entry in {LEDGER_FILE}")
+        elif latest["digest"] != requirement_digest(req, ac_map): errors.append(f"{req_id}: approved content changed without a revision bump (revision {revision})")
+    return errors
 
 
 def _cycle_errors(graph: dict[str, list[str]], label: str) -> list[str]:
@@ -120,6 +162,8 @@ def validate_documents() -> tuple[list[str], list[str]]:
             if dep not in requirement_map: errors.append(f"{req_id}: depends_on unknown requirement {dep}")
             elif dep != req_id: requirement_graph[req_id].append(dep)
     errors.extend(_cycle_errors(requirement_graph, "requirement dependency"))
+    ledger_path = CONTROL / LEDGER_FILE
+    errors.extend(revision_ledger_errors(requirement_map, ac_map, load_json(ledger_path) if ledger_path.exists() else {}))
 
     work = queue.get("work_units", []); execution_types = set(planning.get("work_model", {}).get("execution_item_types", []))
     for item in work:
@@ -181,6 +225,13 @@ def validate_documents() -> tuple[list[str], list[str]]:
 
 
 def main() -> int:
+    if "--print-ledger" in sys.argv[1:]:
+        catalog = load_json(CONTROL / "requirements-catalog.json"); acs = {ac["id"]: ac for ac in catalog.get("acceptance_criteria", [])}
+        # Fail closed: only a genuinely absent ledger is initialization; an unreadable one (e.g. merge-conflict markers) must never yield a truncated replacement.
+        try: existing = load_json(CONTROL / LEDGER_FILE)
+        except FileNotFoundError: existing = {}
+        except Exception as exc: print(f"ERROR: cannot read {LEDGER_FILE}; refusing to print a replacement ledger: {exc}"); return 1
+        print(json.dumps(merged_ledger(catalog.get("requirements", []), acs, existing), indent=2)); return 0
     try: errors, warnings = validate_documents()
     except Exception as exc: print(f"ERROR: planning validation could not load control plane: {exc}"); return 1
     for warning in warnings: print(f"WARN: {warning}")

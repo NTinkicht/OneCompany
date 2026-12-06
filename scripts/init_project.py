@@ -196,6 +196,14 @@ def reset_control_plane(
         },
     )
     save_json(
+        CONTROL / "requirements-revision-ledger.json",
+        {
+            "$schema": "./schemas/requirements-revision-ledger.schema.json",
+            "schema_version": "1.0",
+            "requirements": {},
+        },
+    )
+    save_json(
         CONTROL / "risk-register.json",
         {
             "$schema": "./schemas/risk-register.schema.json",

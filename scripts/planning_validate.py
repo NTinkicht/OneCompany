@@ -227,8 +227,10 @@ def validate_documents() -> tuple[list[str], list[str]]:
 def main() -> int:
     if "--print-ledger" in sys.argv[1:]:
         catalog = load_json(CONTROL / "requirements-catalog.json"); acs = {ac["id"]: ac for ac in catalog.get("acceptance_criteria", [])}
+        # Fail closed: only a genuinely absent ledger is initialization; an unreadable one (e.g. merge-conflict markers) must never yield a truncated replacement.
         try: existing = load_json(CONTROL / LEDGER_FILE)
-        except Exception: existing = {}
+        except FileNotFoundError: existing = {}
+        except Exception as exc: print(f"ERROR: cannot read {LEDGER_FILE}; refusing to print a replacement ledger: {exc}"); return 1
         print(json.dumps(merged_ledger(catalog.get("requirements", []), acs, existing), indent=2)); return 0
     try: errors, warnings = validate_documents()
     except Exception as exc: print(f"ERROR: planning validation could not load control plane: {exc}"); return 1

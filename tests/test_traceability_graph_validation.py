@@ -208,6 +208,27 @@ class ImmutableRevisionVectors(GraphFixture):
         again = planning_validate.merged_ledger(reqs, {}, {"requirements": out})["requirements"]
         self.assertEqual(again, out)
 
+    def run_print_ledger(self):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["planning_validate.py", "--print-ledger"]), contextlib.redirect_stdout(out):
+            code = planning_validate.main()
+        return code, out.getvalue()
+
+    def test_print_ledger_refuses_an_unreadable_existing_ledger(self):
+        code, _ = self.run_print_ledger()
+        self.assertEqual(code, 0)  # positive control: readable ledger prints
+        (self.control / "requirements-revision-ledger.json").write_text("<<<<<<< HEAD\n{}\n", encoding="utf-8")
+        code, out = self.run_print_ledger()
+        self.assertEqual(code, 1)
+        self.assertIn("refusing to print a replacement ledger", out)
+        self.assertNotIn('"requirements"', out)
+
+    def test_print_ledger_initializes_when_the_ledger_is_absent(self):
+        (self.control / "requirements-revision-ledger.json").unlink()
+        code, out = self.run_print_ledger()
+        self.assertEqual(code, 0)
+        self.assertIn('"FR-001"', out)
+
     def test_revision_decrease_is_rejected(self):
         self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(statement=self.requirement(d, "FR-002")["statement"] + " Extra.", revision=2))
         self.edit("requirements-revision-ledger.json", lambda d: d["requirements"]["FR-002"].append({"revision": 2, "digest": self.digest("FR-002")}))

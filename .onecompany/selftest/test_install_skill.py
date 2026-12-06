@@ -52,6 +52,23 @@ class InstallSkillTests(unittest.TestCase):
             code, _ = mod.install(src, Path(tmp) / "other", True)
             self.assertEqual(code, 0)
 
+    def test_copy_failure_preserves_existing_install(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            self.assertEqual(mod.install(mod.SOURCE, dest, False)[0], 0)
+            marker = dest / "onecompany" / "SKILL.md"
+            before = marker.read_bytes()
+            with mock.patch.object(mod.shutil, "copytree", side_effect=OSError("disk full")):
+                code, msg = mod.install(mod.SOURCE, dest, True)
+            self.assertEqual(code, 1)
+            self.assertIn("untouched", msg)
+            self.assertEqual(marker.read_bytes(), before)
+            self.assertFalse((dest / ".onecompany.staging").exists())
+            # positive control: without the injected failure, --force replaces
+            self.assertEqual(mod.install(mod.SOURCE, dest, True)[0], 0)
+            self.assertFalse((dest / ".onecompany.backup").exists())
+
     def test_refuses_symlink_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "skills"

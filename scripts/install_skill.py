@@ -37,12 +37,34 @@ def install(source: Path, dest_root: Path, force: bool) -> tuple[int, str]:
     src_r, tgt_r = source.resolve(), target.resolve()
     if src_r == tgt_r or src_r in tgt_r.parents or tgt_r in src_r.parents:
         return 1, f"refused: source {src_r} and target {tgt_r} overlap"
-    if target.exists():
-        if not force:
-            return 1, f"refused: {target} exists (use --force to replace)"
-        shutil.rmtree(target)
+    if target.exists() and not force:
+        return 1, f"refused: {target} exists (use --force to replace)"
     dest_root.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, target, symlinks=False)
+    # Stage the copy first so a failure never touches an existing install.
+    staging = dest_root / ".onecompany.staging"
+    backup = dest_root / ".onecompany.backup"
+    for leftover in (staging, backup):
+        if leftover.is_symlink() or leftover.is_file():
+            leftover.unlink()
+        elif leftover.exists():
+            shutil.rmtree(leftover)
+    try:
+        shutil.copytree(source, staging, symlinks=False)
+    except OSError as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        return 1, f"refused: copy failed, existing install untouched ({exc})"
+    had_existing = target.exists()
+    try:
+        if had_existing:
+            target.rename(backup)
+        staging.rename(target)
+    except OSError as exc:
+        if had_existing and backup.exists() and not target.exists():
+            backup.rename(target)
+        shutil.rmtree(staging, ignore_errors=True)
+        return 1, f"refused: swap failed, existing install restored ({exc})"
+    if had_existing:
+        shutil.rmtree(backup, ignore_errors=True)
     return 0, f"installed {target / 'SKILL.md'}"
 
 

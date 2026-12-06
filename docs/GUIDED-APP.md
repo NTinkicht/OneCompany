@@ -48,7 +48,7 @@ With `--preview-evidence`, the Preview screen states the exact 40-character revi
 
 With `--ac-coverage`, the Quality screen also shows how many approved acceptance criteria are covered and lists up to five uncovered criterion ids.
 
-## Interactive mode (opt-in, Team and Brief forms)
+## Interactive mode (opt-in, Team, Brief and admission forms)
 
 `python onecompany.py guided-app --serve --interactive` adds two writes. The first is a form on the Team screen
 that posts `POST /team`. The server then runs the existing `python onecompany.py team --declare <actors> --json`
@@ -63,10 +63,22 @@ The second write is a form on the Brief screen (audience, problem, outcome, firs
 optional target directory and `OWNER/REPO`) that posts `POST /brief`. The server runs the existing
 `python onecompany.py brief ... --save-to <new file> --json` (argument list, no shell, `--name=value` form so an answer can never be read
 as an option, 60 s limit). The file is created exclusively inside the same private temporary directory, so a second save in
-one session is refused with the command's own text and nothing is overwritten. The Brief screen then shows the status that
+one session is refused with the command's own text and nothing is overwritten. The server remembers only the optional target directory and `OWNER/REPO` the draft was saved with. The Brief screen then shows the status that
 the existing `brief-status` command reports for the saved file (never complete, never approved). All checks of the Team form
 apply (CSRF token, loopback `Host`/`Origin`, form content type); in addition the body is at most 16384 bytes, only the known
-fields may appear, once each, in strict UTF-8, and a draft whose status cannot be shown is removed again. Approval stays a separate explicit command.
+fields may appear, once each, in strict UTF-8, and a draft whose status cannot be shown is removed again.
+
+The third write is a two-step owner-confirmed admission, shown on the Brief screen only after a draft is saved. Step 1 is a form
+(work unit id, full 40-character head and base commits, planning reference, write scope one path per line) that posts
+`POST /approve/preview`. The server runs the existing `python onecompany.py approve-brief ... --approve-wu <id>` without `--owner-ack`,
+which is the command's read-only preview, and shows a confirmation page that names the exact work unit id and title, its write scope
+and what it will not start. Nothing is written yet. Step 2 is a separate button on that page that posts `POST /approve/confirm`
+with a one-time ticket; only then does the server run the same command with `--owner-ack`, so the result is byte-for-byte what the
+command line writes for the same inputs (checked by a self-test). Nothing is admitted without that second click, and nothing starts
+a worker, lease or merge. A request is refused, running nothing and writing nothing, when the CSRF token, `Host` or `Origin` is wrong,
+the form is malformed, the ticket is unknown, already used or replaced by a newer preview, the saved brief changed since the preview
+(its digest is checked again), or the command itself refuses (brief not ready, unknown planning reference, active WU stream present,
+invalid scope); the command's own first refusal line is shown. Without `--interactive` there is no approval control and both paths answer 405.
 
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
@@ -88,7 +100,7 @@ Example, with the saved files `onboard.json` and `team.json`:
 - `--serve` binds only to a literal loopback address (`127.0.0.1` or `::1`), sends no-store and CSP
   headers, and re-reads the input files on every request.
 - `--serve` cannot be combined with `--out`.
-- Only `--serve --interactive` accepts a write (`POST /team`, `POST /brief`); see Interactive mode above.
+- Only `--serve --interactive` accepts a write (`POST /team`, `POST /brief`, and the two-step `POST /approve/preview` and `POST /approve/confirm`); see Interactive mode above.
 
 ## Related
 

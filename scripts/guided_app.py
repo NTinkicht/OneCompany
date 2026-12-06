@@ -638,6 +638,90 @@ def brief_form(csrf: str) -> str:
             '<p>This saves a new draft once per session. It never approves the brief or starts work.</p>')
 
 
+APPROVE_FIELDS = ("csrf", "wu_id", "head", "base", "planning_ref", "write_scope")
+APPROVE_REQUIRED = ("wu_id", "head", "base", "planning_ref", "write_scope")
+FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+REF_TOKEN = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+ADMIT_WU_ID = re.compile(r"^WU[0-9A-Za-z._-]{1,80}$")
+
+
+def parse_form(raw: bytes, allowed: tuple[str, ...], required: tuple[str, ...]) -> dict[str, str]:
+    """Strict ASCII form: only allowed fields, each at most once, all required ones present. Raises ValueError."""
+    try:
+        pairs = urllib.parse.parse_qsl(raw.decode("ascii"), keep_blank_values=True, strict_parsing=True,
+                                       max_num_fields=len(allowed), errors="strict")
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError("malformed form") from None
+    fields: dict[str, str] = {}
+    for key, value in pairs:
+        if key in fields or key not in allowed:
+            raise ValueError("unexpected or duplicate field")
+        fields[key] = value
+    if any(name not in fields for name in required):
+        raise ValueError("missing field")
+    return fields
+
+
+def approval_params(fields: dict[str, str]) -> dict:
+    """Validate the admission inputs before any command runs; the CLI re-validates everything again."""
+    params = {"wu_id": fields["wu_id"].strip(), "head": fields["head"].strip(), "base": fields["base"].strip(),
+              "planning_ref": fields["planning_ref"].strip()}
+    if not ADMIT_WU_ID.match(params["wu_id"]):
+        raise ValueError("wu_id: expected a work unit id such as WU-APP-001")
+    if not (FULL_SHA.match(params["head"]) and FULL_SHA.match(params["base"])) or params["head"] == params["base"]:
+        raise ValueError("head and base: expected two different full 40-character lowercase commit ids")
+    if not REF_TOKEN.match(params["planning_ref"]):
+        raise ValueError("planning_ref: expected an existing planning id such as EPIC-001")
+    scopes = [line.strip() for line in fields["write_scope"].replace("\r\n", "\n").split("\n") if line.strip()]
+    if not scopes or len(scopes) > 20 or any(len(x) > 200 or not x.isprintable() for x in scopes):
+        raise ValueError("write_scope: expected 1 to 20 relative paths, one per line")
+    params["write_scope"] = scopes
+    return params
+
+
+def run_approve(params: dict, target: str, repository: str, brief_file: Path, owner_ack: bool) -> tuple[int, str, str]:
+    """The only write path: the existing `approve-brief` command. Without owner_ack it is the read-only preview."""
+    argv = [sys.executable, str(ROOT / "onecompany.py"), "approve-brief"]
+    if target:
+        argv.append("--target=" + target)
+    if repository:
+        argv.append("--repository=" + repository)
+    argv += ["--brief=" + str(brief_file), "--head=" + params["head"], "--base=" + params["base"],
+             "--approve-wu=" + params["wu_id"], "--planning-ref=" + params["planning_ref"]]
+    argv += ["--write-scope=" + scope for scope in params["write_scope"]]
+    if owner_ack:
+        argv.append("--owner-ack")
+    try:
+        done = subprocess.run(argv, cwd=str(ROOT), capture_output=True, text=True, timeout=60, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValueError("approve-brief command timed out") from None
+    return done.returncode, done.stdout, done.stderr
+
+
+def brief_digest(brief_file: Path) -> str:
+    """Digest the command binds approval to, computed from the saved brief as it is now."""
+    from brief_approval import digest
+    from first_run_journey import read_brief
+    return digest(read_brief(brief_file))
+
+
+def approve_form(csrf: str) -> str:
+    """Step 1 of admission: preview only. Nothing is admitted until the separate confirmation click."""
+    return ('<h3>Admit one work unit (preview first)</h3><form method="post" action="/approve/preview">'
+            '<p><label>Work unit id <input name="wu_id" required maxlength="84" placeholder="WU-APP-001"></label></p>'
+            '<p><label>Head commit (40 characters) <input name="head" required maxlength="40" pattern="[0-9a-f]{40}"></label></p>'
+            '<p><label>Base commit (40 characters) <input name="base" required maxlength="40" pattern="[0-9a-f]{40}"></label></p>'
+            '<p><label>Planning reference <input name="planning_ref" required maxlength="80" placeholder="EPIC-001"></label></p>'
+            '<p><label>Write scope (one relative path per line)<br><textarea name="write_scope" required rows="3" cols="40"></textarea></label></p>'
+            f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Preview admission</button></form>'
+            '<p>The preview changes nothing. You will be asked to confirm the exact work unit before anything is written.</p>')
+
+
+def approval_page(body: str) -> str:
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>OneCompany admission</title></head><body><main>' + body + '<p><a href="/">Back to the guided setup</a></p></main></body></html>\n')
+
+
 def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,
                 mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None,
                 team: str | None = None, brief_status: str | None = None,
@@ -653,6 +737,8 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
     brief_file = Path(session.name) / "brief.json" if session else None
     brief_status_file = Path(session.name) / "brief-status.json" if session else None
     brief_lock = threading.Lock()
+    brief_inputs = {"target": "", "repository": ""}  # what the saved brief was assessed against
+    pending: dict[str, dict] = {}  # one-time confirmation tickets, newest only
     origin: list[str] = []  # filled after bind: the only Host/Origin accepted
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -678,7 +764,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                                   '<input name="declare" required maxlength="200" pattern="[a-z0-9_-]+(,[a-z0-9_-]+)*"></label> '
                                   f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Propose team</button></form>'
                                   '<p>This only proposes. Nothing is approved or qualified.</p>'),
-                                 "brief": brief_form(csrf)} if interactive else None
+                                 "brief": brief_form(csrf) + (approve_form(csrf) if brief_status_file.exists() else "")} if interactive else None
                 self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, onboard, forms), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
@@ -689,9 +775,10 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             self._send(405, "method not allowed\n", allow=True)
 
         def do_POST(self) -> None:  # noqa: N802
-            if not interactive or self.path not in ("/team", "/brief"):
+            if not interactive or self.path not in ("/team", "/brief", "/approve/preview", "/approve/confirm"):
                 return self._refuse()
             is_brief = self.path == "/brief"
+            is_approve = self.path.startswith("/approve/")
             host_ok = self.headers.get("Host") == origin[0]
             origin_header = self.headers.get("Origin")
             if not host_ok or (origin_header is not None and origin_header != "http://" + origin[0]):
@@ -701,8 +788,10 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             length = self.headers.get("Content-Length")
             if length is None or not length.isascii() or not length.isdigit():
                 return self._send(411, "length required\n")
-            if int(length) > (MAX_BRIEF_FORM_BYTES if is_brief else MAX_FORM_BYTES):
+            if int(length) > (MAX_BRIEF_FORM_BYTES if is_brief or is_approve else MAX_FORM_BYTES):
                 return self._send(413, "payload too large\n")
+            if is_approve:
+                return self._approve(int(length))
             try:
                 if is_brief:
                     fields = parse_brief_form(self.rfile.read(int(length)))
@@ -723,6 +812,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                             brief_file.unlink(missing_ok=True)  # nothing the page cannot show stays saved
                             raise
                         brief_status_file.write_text(json.dumps(status_data), encoding="utf-8")
+                        brief_inputs.update(target=fields.get("target", "").strip(), repository=fields.get("repository", "").strip())
                 except (ValueError, OSError) as exc:
                     return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
                 return self._see_other()
@@ -743,6 +833,58 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             except (ValueError, OSError) as exc:
                 return self._send(422, f"REFUSED: {exc}\n")
             self._see_other()
+
+        def _approve(self, length: int) -> None:
+            """POST /approve/preview then POST /approve/confirm; both go through the existing approve-brief command."""
+            preview = self.path == "/approve/preview"
+            try:
+                fields = parse_form(self.rfile.read(length), APPROVE_FIELDS if preview else ("csrf", "ticket"),
+                                    ("csrf", *APPROVE_REQUIRED) if preview else ("csrf", "ticket"))
+            except ValueError:
+                return self._send(400, "bad request\n")
+            if not secrets.compare_digest(fields.pop("csrf").encode("utf-8"), csrf.encode("utf-8")):
+                return self._send(403, "forbidden\n")
+            with brief_lock:
+                if not brief_status_file.exists():
+                    return self._send(422, "REFUSED: save a brief first\n")
+                try:
+                    if preview:
+                        params = approval_params(fields)
+                        code, out, err = run_approve(params, brief_inputs["target"], brief_inputs["repository"], brief_file, False)
+                        if code != 2 or not out.strip():
+                            raise ValueError(_one_line((err.strip().splitlines() or ["refused"])[0]))
+                        result = json.loads(out, object_pairs_hook=_reject_duplicate_keys)
+                        unit = result.get("would_admit") if isinstance(result, dict) and result.get("result") == "PREVIEW_NOTHING_CHANGED" else None
+                        if not isinstance(unit, dict) or unit.get("id") != params["wu_id"] or not isinstance(unit.get("title"), str):
+                            raise ValueError("nothing to admit: " + _one_line(str(result.get("result") if isinstance(result, dict) else "unexpected output")))
+                        pending.clear()
+                        ticket = secrets.token_urlsafe(24)
+                        pending[ticket] = {"params": params, "digest": brief_digest(brief_file), "title": unit["title"]}
+                        body = (f"<h1>Confirm admission</h1><p>This will add exactly one READY work unit to the queue of "
+                                f"<code>{html.escape(brief_inputs['target'] or 'the current project')}</code>:</p>"
+                                f"<p><strong>{html.escape(params['wu_id'])}</strong>: {html.escape(unit['title'])}</p>"
+                                f"<p>Write scope: <code>{html.escape(', '.join(params['write_scope']))}</code>. It starts no worker, lease or merge.</p>"
+                                '<form method="post" action="/approve/confirm">'
+                                f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="ticket" value="{ticket}">'
+                                f'<button type="submit">Admit {html.escape(params["wu_id"])} (owner confirmation)</button></form>')
+                        return self._send(200, approval_page(body), "text/html; charset=utf-8")
+                    held = pending.pop(fields["ticket"], None)
+                    if held is None:
+                        raise ValueError("no matching preview: preview again")
+                    if brief_digest(brief_file) != held["digest"]:
+                        raise ValueError("the brief changed since the preview: preview again")
+                    code, out, err = run_approve(held["params"], brief_inputs["target"], brief_inputs["repository"], brief_file, True)
+                    if code != 0:
+                        raise ValueError(_one_line((err.strip().splitlines() or ["refused"])[0]))
+                    result = json.loads(out, object_pairs_hook=_reject_duplicate_keys)
+                    unit = result.get("work_unit") if isinstance(result, dict) else None
+                    if not isinstance(unit, dict) or unit.get("id") != held["params"]["wu_id"]:
+                        raise ValueError("unexpected approve-brief output")
+                except (ValueError, OSError) as exc:
+                    return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
+            verb = "already admitted" if result.get("result") == "ALREADY_ADMITTED" else "admitted"
+            return self._send(200, approval_page(f"<h1>Work unit {verb}</h1><p><strong>{html.escape(held['params']['wu_id'])}</strong>: {html.escape(held['title'])}</p>"
+                                                  "<p>Nothing else was started.</p>"), "text/html; charset=utf-8")
 
         def _see_other(self) -> None:
             self.send_response(303)

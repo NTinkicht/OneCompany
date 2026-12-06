@@ -1,0 +1,5 @@
+[
+  {"id": "r1", "wu": "WU-EXAMPLE-001", "event": "start", "at": "2026-01-05T09:00:00Z", "cost_class": "INCLUDED_SUBSCRIPTION", "worker": "writer-a", "pr": 101},
+  {"id": "r2", "wu": "WU-EXAMPLE-001", "event": "gate_pending", "at": "2026-01-05T09:20:00Z", "cost_class": "HUMAN", "worker": "writer-a", "pr": 101},
+  {"id": "r3", "wu": "WU-EXAMPLE-001", "event": "merged", "at": "2026-01-05T10:00:00Z", "outcome": "merged", "cost_class": "FREE_ALLOWANCE", "tokens": 1200, "worker": "writer-a", "pr": 101}
+]

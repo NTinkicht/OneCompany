@@ -1,0 +1,18 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "targets": [
+    {
+      "id": "web",
+      "findings": [
+        {"id": "dep-0001", "severity": "high", "kind": "dependency"},
+        {"id": "sast-0007", "severity": "medium", "kind": "sast"}
+      ],
+      "waived": ["dep-0001"]
+    },
+    {
+      "id": "api",
+      "findings": [],
+      "waived": []
+    }
+  ]
+}

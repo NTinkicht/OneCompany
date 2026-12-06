@@ -143,6 +143,38 @@ class TeamWizardTests(unittest.TestCase):
         finally:
             tw.load = original
 
+    def test_team_makes_no_network_call_and_imports_no_network_modules(self):
+        # Positive control: the guard really blocks, so a clean run proves no network use.
+        guard = (
+            "import runpy, socket, sys\n"
+            "def blocked(*a, **k):\n"
+            "    raise RuntimeError('NETWORK_BLOCKED')\n"
+            "for n in ('connect', 'connect_ex', 'bind'):\n"
+            "    setattr(socket.socket, n, blocked)\n"
+            "socket.create_connection = blocked\n"
+            "socket.getaddrinfo = blocked\n"
+            "if sys.argv[1] == 'control':\n"
+            "    socket.create_connection(('example.invalid', 80))\n"
+            "sys.argv = ['onecompany.py', 'team', '--declare', sys.argv[2], '--json']\n"
+            "runpy.run_path(%r, run_name='__main__')\n"
+        ) % str(ROOT / "onecompany.py")
+        env = {k: v for k, v in os.environ.items() if not k.endswith(("_API_KEY", "_TOKEN"))}
+        control = subprocess.run([sys.executable, "-c", guard, "control", ALL], capture_output=True, text=True, env=env)
+        self.assertNotEqual(control.returncode, 0)
+        self.assertIn("NETWORK_BLOCKED", control.stderr)
+        real = subprocess.run([sys.executable, "-c", guard, "real", ALL], capture_output=True, text=True, env=env)
+        self.assertEqual(real.returncode, 0, real.stderr)
+        self.assertEqual(json.loads(real.stdout)["additional_spend"], 0)
+        import ast
+        tree = ast.parse((ROOT / "scripts" / "team_wizard.py").read_text())
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(a.name.split(".")[0] for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".")[0])
+        self.assertFalse(imported & {"socket", "urllib", "http", "requests", "ssl", "subprocess", "ftplib", "smtplib"}, imported)
+
 
 if __name__ == "__main__":
     unittest.main()

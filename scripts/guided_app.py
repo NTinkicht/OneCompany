@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.parse
 from pathlib import Path
 
@@ -557,18 +558,101 @@ def run_team(declare: str) -> dict:
     return plan
 
 
+BRIEF_FIELDS = ("audience", "problem", "outcome", "first_feature", "constraints")
+BRIEF_FORM_FIELDS = ("csrf", "target", "repository", *BRIEF_FIELDS)
+MAX_BRIEF_FORM_BYTES = 16384
+REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+
+
+def parse_brief_form(raw: bytes) -> dict[str, str]:
+    """Only known fields, each at most once, strict UTF-8; csrf must be present. Raises ValueError."""
+    try:
+        pairs = urllib.parse.parse_qsl(raw.decode("ascii"), keep_blank_values=True, strict_parsing=True,
+                                       max_num_fields=len(BRIEF_FORM_FIELDS), errors="strict")
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError("malformed form") from None
+    fields: dict[str, str] = {}
+    for key, value in pairs:
+        if key in fields or key not in BRIEF_FORM_FIELDS:
+            raise ValueError("unexpected or duplicate field")
+        fields[key] = value
+    if "csrf" not in fields:
+        raise ValueError("missing field")
+    return fields
+
+
+def _one_line(text: str) -> str:
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:200]
+
+
+def run_brief(fields: dict[str, str], save_to: Path) -> None:
+    """The write: the existing `brief --save-to` command (new file only, it never overwrites); its refusal text is shown."""
+    argv = [sys.executable, str(ROOT / "onecompany.py"), "brief"]
+    target = fields.get("target", "").strip()
+    if target:
+        if len(target) > 300 or any(not c.isprintable() for c in target) or not Path(target).is_dir():
+            raise ValueError("target: expected an existing directory")
+        argv.append("--target=" + target)
+    repository = fields.get("repository", "").strip()
+    if repository:
+        if not REPOSITORY.match(repository):
+            raise ValueError("repository: expected OWNER/REPO")
+        argv.append("--repository=" + repository)
+    for name in BRIEF_FIELDS:
+        if name in fields:
+            value = fields[name].replace("\r\n", "\n")  # browsers submit textarea line breaks as CRLF; the CLI validator rejects CR
+            argv.append("--" + name.replace("_", "-") + "=" + value)  # "=" form: a value can never be read as an option
+    argv += ["--save-to=" + str(save_to), "--json"]
+    try:
+        done = subprocess.run(argv, cwd=str(ROOT), capture_output=True, text=True, timeout=60, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValueError("brief command timed out") from None
+    if done.returncode != 0:
+        first = (done.stderr or "refused").strip().splitlines()[:1] or ["refused"]
+        raise ValueError(_one_line(first[0]))
+
+
+def run_brief_status(brief_file: Path) -> dict:
+    """Re-derive status with the existing `brief-status` command; the page accepts only what statuses_from_brief_status accepts."""
+    try:
+        done = subprocess.run([sys.executable, str(ROOT / "onecompany.py"), "brief-status", str(brief_file)],
+                              cwd=str(ROOT), capture_output=True, text=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValueError("brief-status command timed out") from None
+    data = json.loads(done.stdout, object_pairs_hook=_reject_duplicate_keys)
+    statuses_from_brief_status(data)
+    return data
+
+
+def brief_form(csrf: str) -> str:
+    """The Brief form: labelled fields mirroring product_brief.FIELDS limits; submitting only saves a draft."""
+    limits = {"audience": 400, "problem": 1000, "outcome": 1000, "first_feature": 1000, "constraints": 1200}
+    labels = {"audience": "Audience (who will use it)", "problem": "Problem", "outcome": "Outcome",
+              "first_feature": "First feature", "constraints": "Constraints (optional)"}
+    rows = "".join(f'<p><label>{labels[n]}<br><textarea name="{n}" maxlength="{limits[n]}" rows="3" cols="50"'
+                   f'{"" if n == "constraints" else " required"}></textarea></label></p>' for n in BRIEF_FIELDS)
+    return ('<form method="post" action="/brief">' + rows +
+            '<p><label>Target path (optional) <input name="target" maxlength="300"></label></p>'
+            '<p><label>OWNER/REPO (optional) <input name="repository" maxlength="201" pattern="[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+"></label></p>'
+            f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Save draft brief</button></form>'
+            '<p>This saves a new draft once per session. It never approves the brief or starts work.</p>')
+
+
 def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,
                 mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None,
                 team: str | None = None, brief_status: str | None = None,
                 preview_evidence: str | None = None, onboard: str | None = None,
                 interactive: bool = False) -> http.server.HTTPServer:
-    """Loopback server: GET / and /healthz; read-only unless interactive (then also POST /team, CSRF-protected)."""
+    """Loopback server: GET / and /healthz; read-only unless interactive (then also POST /team and POST /brief, CSRF-protected)."""
     bind = loopback_host(host)
-    if interactive and (status or team):
-        raise ValueError("serve: --interactive owns the Team input; it cannot be combined with --status or --team")
+    if interactive and (status or team or brief_status):
+        raise ValueError("serve: --interactive owns the Team and Brief inputs; it cannot be combined with --status, --team or --brief-status")
     csrf = secrets.token_urlsafe(32)
     session = tempfile.TemporaryDirectory(prefix="guided-app-") if interactive else None
     team_file = str(Path(session.name) / "team.json") if session else team
+    brief_file = Path(session.name) / "brief.json" if session else None
+    brief_status_file = Path(session.name) / "brief-status.json" if session else None
+    brief_lock = threading.Lock()
     origin: list[str] = []  # filled after bind: the only Host/Origin accepted
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -593,8 +677,9 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                 forms = {"team": (f'<form method="post" action="/team"><label>Declare actors (comma-separated) '
                                   '<input name="declare" required maxlength="200" pattern="[a-z0-9_-]+(,[a-z0-9_-]+)*"></label> '
                                   f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Propose team</button></form>'
-                                  '<p>This only proposes. Nothing is approved or qualified.</p>')} if interactive else None
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, brief_status, preview_evidence, onboard, forms), "text/html; charset=utf-8")
+                                  '<p>This only proposes. Nothing is approved or qualified.</p>'),
+                                 "brief": brief_form(csrf)} if interactive else None
+                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, onboard, forms), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -604,8 +689,9 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             self._send(405, "method not allowed\n", allow=True)
 
         def do_POST(self) -> None:  # noqa: N802
-            if not interactive or self.path != "/team":
+            if not interactive or self.path not in ("/team", "/brief"):
                 return self._refuse()
+            is_brief = self.path == "/brief"
             host_ok = self.headers.get("Host") == origin[0]
             origin_header = self.headers.get("Origin")
             if not host_ok or (origin_header is not None and origin_header != "http://" + origin[0]):
@@ -615,14 +701,31 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             length = self.headers.get("Content-Length")
             if length is None or not length.isascii() or not length.isdigit():
                 return self._send(411, "length required\n")
-            if int(length) > MAX_FORM_BYTES:
+            if int(length) > (MAX_BRIEF_FORM_BYTES if is_brief else MAX_FORM_BYTES):
                 return self._send(413, "payload too large\n")
             try:
-                token, declare = parse_team_form(self.rfile.read(int(length)))
+                if is_brief:
+                    fields = parse_brief_form(self.rfile.read(int(length)))
+                    token = fields.pop("csrf")
+                else:
+                    token, declare = parse_team_form(self.rfile.read(int(length)))
             except ValueError:
                 return self._send(400, "bad request\n")
             if not secrets.compare_digest(token.encode("utf-8"), csrf.encode("utf-8")):
                 return self._send(403, "forbidden\n")
+            if is_brief:
+                try:
+                    with brief_lock:
+                        run_brief(fields, brief_file)  # the CLI creates the file exclusively; an existing one is refused
+                        try:
+                            status_data = run_brief_status(brief_file)
+                        except (ValueError, OSError):
+                            brief_file.unlink(missing_ok=True)  # nothing the page cannot show stays saved
+                            raise
+                        brief_status_file.write_text(json.dumps(status_data), encoding="utf-8")
+                except (ValueError, OSError) as exc:
+                    return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
+                return self._see_other()
             try:
                 plan = run_team(declare)
                 # Unique temp file per request (mkstemp is 0600): overlapping submissions must not share one path.
@@ -639,6 +742,9 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                     raise
             except (ValueError, OSError) as exc:
                 return self._send(422, f"REFUSED: {exc}\n")
+            self._see_other()
+
+        def _see_other(self) -> None:
             self.send_response(303)
             self.send_header("Location", "/")
             self.send_header("Content-Length", "0")
@@ -679,7 +785,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rtl", action="store_true")
     parser.add_argument("--serve", action="store_true", help="serve read-only on a loopback address instead of rendering once")
     parser.add_argument("--host", default="127.0.0.1", help="loopback address for --serve (default 127.0.0.1)")
-    parser.add_argument("--interactive", action="store_true", help="with --serve: also accept the CSRF-protected Team form (POST /team)")
+    parser.add_argument("--interactive", action="store_true", help="with --serve: also accept the CSRF-protected Team and Brief forms (POST /team, POST /brief)")
     parser.add_argument("--port", type=int, default=8765, help="port for --serve (default 8765)")
     args = parser.parse_args(argv)
     try:
@@ -693,7 +799,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team or args.brief_status or args.preview_evidence or args.onboard):
                 raise ValueError("use either --status or --journey/--mission-truth, not both")
             server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard, interactive=args.interactive)
-            print(f"guided-app: serving {'interactive (Team form)' if args.interactive else 'read-only'} on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
+            print(f"guided-app: serving {'interactive (Team and Brief forms)' if args.interactive else 'read-only'} on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

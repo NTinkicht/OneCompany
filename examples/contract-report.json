@@ -1,0 +1,10 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "required_kinds": ["contract", "property", "api", "db"],
+  "suites": [
+    {"id": "contract-orders", "kind": "contract", "tests": [{"id": "order-schema", "status": "pass"}]},
+    {"id": "property-totals", "kind": "property", "seed": 42, "examples": 200, "tests": [{"id": "total-is-sum", "status": "pass"}]},
+    {"id": "api-orders", "kind": "api", "tests": [{"id": "create-order", "status": "pass"}, {"id": "get-order", "status": "pass"}]},
+    {"id": "db-orders", "kind": "db", "tests": [{"id": "migration-roundtrip", "status": "pass"}]}
+  ]
+}

@@ -30,6 +30,8 @@ complete, qualified or approved. `python onecompany.py docs-check` verifies this
 - [Mutation check](MUTATION-CHECK.md): the mutation report format, statuses, score, exit codes and an example report.
 - [Accessibility check](A11Y-CHECK.md): the accessibility report format, impacts, waivers, output lines, exit codes and an example report.
 - [Security check](SECURITY-CHECK.md): the security report format, severities, unwaivable secrets, output lines, exit codes and an example report.
+- [Quarantine check](QUARANTINE-CHECK.md): the quarantine registry and run formats, stale, missing and unregistered entries, exit codes and an example.
+- [Contract check](CONTRACT-CHECK.md): the suite report format, required kinds, problem lines, exit codes and an example report.
 - [Load check](LOAD-CHECK.md): the load report format, budgets, labels, exit codes and an example report.
 
 ## Operate

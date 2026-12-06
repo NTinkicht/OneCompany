@@ -1,0 +1,5 @@
+{
+  "quarantined": [
+    {"test": "tests.test_sync.test_retry_window", "issue": "#412", "reason": "Intermittent timing failure under load; fix tracked."}
+  ]
+}

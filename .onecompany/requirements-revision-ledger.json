@@ -1,0 +1,36 @@
+{
+  "$schema": "./schemas/requirements-revision-ledger.schema.json",
+  "schema_version": "1.0",
+  "requirements": {
+    "FR-001": [
+      {
+        "revision": 1,
+        "digest": "9a3daf9c2541eb8f3d7c28edc21a322d1b7b398f0cad91a0ecb0b1f4d9a59cd7"
+      }
+    ],
+    "FR-002": [
+      {
+        "revision": 1,
+        "digest": "a86bdeb4e4b47ac3dfc227178f55bc5e523949c2fffe9393509ca6944a834ab5"
+      }
+    ],
+    "FR-003": [
+      {
+        "revision": 1,
+        "digest": "05b381cf3f1ccd758849cbfddbf1a4e6bd18a841b4de2be81405fe9409112e22"
+      }
+    ],
+    "NFR-001": [
+      {
+        "revision": 1,
+        "digest": "1f2fb6ce62a928faaabda180db534fcdf589a790a6a2aff854936c4210cd6274"
+      }
+    ],
+    "SEC-001": [
+      {
+        "revision": 1,
+        "digest": "8d6b1475136e485736e77bb2e84e42ce93d22e5b7f8bbc65457df842ff3aa082"
+      }
+    ]
+  }
+}

@@ -23,7 +23,7 @@ import queue_validate  # noqa: E402
 
 DOCUMENTS = (
     "planning.json", "portfolio.json", "requirements-catalog.json", "risk-register.json",
-    "queue.json", "requirements.json", "risk.json",
+    "queue.json", "requirements.json", "risk.json", "requirements-revision-ledger.json",
 )
 
 
@@ -50,6 +50,11 @@ class GraphFixture(unittest.TestCase):
 
     def requirement(self, data, req_id):
         return next(item for item in data["requirements"] if item["id"] == req_id)
+
+    def digest(self, req_id):
+        catalog = json.loads((self.control / "requirements-catalog.json").read_text(encoding="utf-8"))
+        acs = {ac["id"]: ac for ac in catalog["acceptance_criteria"]}
+        return planning_validate.requirement_digest(self.requirement(catalog, req_id), acs)
 
     def planning_errors(self):
         errors, _warnings = planning_validate.validate_documents()
@@ -139,6 +144,10 @@ class PlanningGraphVectors(GraphFixture):
             self.requirement(data, "FR-001")["depends_on"] = ["FR-002", "FR-003"]
             self.requirement(data, "FR-002")["depends_on"] = ["FR-003"]
         self.edit("requirements-catalog.json", mutate)
+        # depends_on is approved content: record it as a deliberate revision so only the graph is under test.
+        for req_id in ("FR-001", "FR-002"):
+            self.edit("requirements-catalog.json", lambda d, r=req_id: self.requirement(d, r).update(revision=2))
+            self.edit("requirements-revision-ledger.json", lambda d, r=req_id: d["requirements"][r].append({"revision": 2, "digest": self.digest(r)}))
         self.assertEqual(self.planning_errors(), [])
 
     def test_duplicate_requirement_id_is_rejected(self):
@@ -157,6 +166,55 @@ class PlanningGraphVectors(GraphFixture):
         self.edit("portfolio.json", lambda d: d["links"].append({"source": "EPIC-001", "target": "FEAT-999", "relationship": "contains", "rationale": "ghost"}))
         self.assertPlanningRejects("portfolio link has unknown target 'FEAT-999'")
 
+
+
+class ImmutableRevisionVectors(GraphFixture):
+    """OC-P0-02 immutable approved revision: content change needs a bump plus a ledger entry, and revisions never decrease."""
+
+    def assertRejected(self, expected):
+        self.assertIn(expected, self.planning_errors())
+
+    def test_unmodified_approved_requirements_match_the_ledger(self):
+        self.assertEqual(self.planning_errors(), [])
+
+    def test_statement_change_without_revision_bump_is_rejected(self):
+        self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(statement=self.requirement(d, "FR-002")["statement"] + " Extra."))
+        self.assertRejected("FR-002: approved content changed without a revision bump (revision 1)")
+
+    def test_acceptance_criterion_change_without_revision_bump_is_rejected(self):
+        self.edit("requirements-catalog.json", lambda d: next(a for a in d["acceptance_criteria"] if a["id"] == "AC-003").update(statement="Weakened."))
+        self.assertRejected("FR-002: approved content changed without a revision bump (revision 1)")
+
+    def test_status_progression_does_not_require_a_bump(self):
+        self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(status="implemented"))
+        self.assertEqual(self.planning_errors(), [])
+
+    def test_bump_without_ledger_entry_is_rejected(self):
+        self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(statement=self.requirement(d, "FR-002")["statement"] + " Extra.", revision=2))
+        self.assertRejected("FR-002: revision 2 has no entry in requirements-revision-ledger.json")
+
+    def test_bump_with_new_ledger_entry_is_accepted(self):
+        self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(statement=self.requirement(d, "FR-002")["statement"] + " Extra.", revision=2))
+        self.edit("requirements-revision-ledger.json", lambda d: d["requirements"]["FR-002"].append({"revision": 2, "digest": self.digest("FR-002")}))
+        self.assertEqual(self.planning_errors(), [])
+
+    def test_revision_decrease_is_rejected(self):
+        self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(statement=self.requirement(d, "FR-002")["statement"] + " Extra.", revision=2))
+        self.edit("requirements-revision-ledger.json", lambda d: d["requirements"]["FR-002"].append({"revision": 2, "digest": self.digest("FR-002")}))
+        self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(revision=1))
+        self.assertRejected("FR-002: revision decreased from 2 to 1")
+
+    def test_ledger_revisions_must_increase(self):
+        self.edit("requirements-revision-ledger.json", lambda d: d["requirements"]["FR-002"].append(dict(d["requirements"]["FR-002"][0])))
+        self.assertRejected("FR-002: ledger revisions must be strictly increasing")
+
+    def test_unrecorded_baselined_requirement_is_rejected(self):
+        self.edit("requirements-revision-ledger.json", lambda d: d["requirements"].pop("FR-002"))
+        self.assertRejected("FR-002: baselined requirement is not recorded in requirements-revision-ledger.json")
+
+    def test_non_integer_revision_is_rejected(self):
+        self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(revision="1"))
+        self.assertRejected("FR-002: baselined requirement needs an integer revision >= 1")
 
 
 class CycleDetectionDepthTests(unittest.TestCase):

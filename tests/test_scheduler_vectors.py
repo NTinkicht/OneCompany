@@ -223,5 +223,33 @@ class DependencyCycleTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in payload["candidates"]], ["WU-C"])
 
 
+class DrainNoStarvationTests(unittest.TestCase):
+    """Without new arrivals every READY unit is scheduled in finite rounds and no round idles."""
+
+    def test_lowest_priority_unit_is_eventually_selected_and_no_round_idles(self):
+        work = [
+            wu("WU-HI", ["a/**"], value=9),
+            wu("WU-HI-SIB", ["a/x.py"], value=8),
+            wu("WU-MID", ["b/**"], value=5),
+            wu("WU-LOW", ["a/y.py"], value=1),
+            wu("WU-DEP", ["c/**"], value=7, dependencies=["WU-LOW"]),
+        ]
+        order = []
+        for round_number in range(len(work) + 1):
+            ready = [item for item in work if item["status"] == "READY"]
+            if not ready:
+                break
+            plan = select_parallel_set(work, planning(slots=2))
+            picked = ids(plan["selected"])
+            self.assertTrue(picked, f"round {round_number} idled with READY work {ids(ready)}: {plan['blocked']}")
+            order.extend(picked)
+            for item in work:
+                if item["id"] in picked:
+                    item["status"] = "DONE"
+        self.assertEqual(sorted(order), sorted(["WU-HI", "WU-HI-SIB", "WU-MID", "WU-LOW", "WU-DEP"]))
+        self.assertEqual(len(order), len(set(order)))
+        self.assertLess(order.index("WU-LOW"), order.index("WU-DEP"))
+
+
 if __name__ == "__main__":
     unittest.main()

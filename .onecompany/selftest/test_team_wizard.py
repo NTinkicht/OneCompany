@@ -143,6 +143,60 @@ class TeamWizardTests(unittest.TestCase):
         finally:
             tw.load = original
 
+    def test_team_makes_no_network_call_and_imports_no_network_modules(self):
+        # onecompany.py launches scripts/team_wizard.py as a child interpreter, so the guard is a
+        # sitecustomize shim on PYTHONPATH that every child inherits. It blocks sockets and records
+        # in a log file which scripts it guarded. Positive control: the same dispatch path with the
+        # shim asked to attempt a connection inside the wizard process must be blocked.
+        shim = (
+            "import os, socket, sys\n"
+            "def blocked(*a, **k):\n"
+            "    raise RuntimeError('NETWORK_BLOCKED')\n"
+            "for n in ('connect', 'connect_ex', 'bind'):\n"
+            "    setattr(socket.socket, n, blocked)\n"
+            "socket.create_connection = blocked\n"
+            "socket.getaddrinfo = blocked\n"
+            "name = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ''\n"
+            "with open(os.environ['NETGUARD_LOG'], 'a') as fh:\n"
+            "    fh.write('guarded:' + name + '\\n')\n"
+            "if name == 'team_wizard.py' and os.environ.get('NETGUARD_CONTROL') == '1':\n"
+            "    try:\n"
+            "        socket.create_connection(('example.invalid', 80))\n"
+            "    except RuntimeError as exc:\n"
+            "        with open(os.environ['NETGUARD_LOG'], 'a') as fh:\n"
+            "            fh.write('control:' + str(exc) + '\\n')\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "sitecustomize.py").write_text(shim)
+            base = {k: v for k, v in os.environ.items() if not k.endswith(("_API_KEY", "_TOKEN"))}
+
+            def run(control):
+                log = Path(tmp, "control.log" if control else "real.log")
+                env = dict(base, PYTHONPATH=tmp, NETGUARD_LOG=str(log))
+                if control:
+                    env["NETGUARD_CONTROL"] = "1"
+                proc = subprocess.run([sys.executable, str(ROOT / "onecompany.py"), "team", "--declare", ALL, "--json"],
+                                      capture_output=True, text=True, env=env)
+                return proc, (log.read_text() if log.exists() else "")
+
+            control_proc, control_log = run(True)
+            self.assertIn("guarded:team_wizard.py", control_log)
+            self.assertIn("control:NETWORK_BLOCKED", control_log)
+            real_proc, real_log = run(False)
+            self.assertIn("guarded:team_wizard.py", real_log)
+            self.assertNotIn("control:", real_log)
+            self.assertEqual(real_proc.returncode, 0, real_proc.stderr)
+            self.assertEqual(json.loads(real_proc.stdout)["additional_spend"], 0)
+        import ast
+        tree = ast.parse((ROOT / "scripts" / "team_wizard.py").read_text())
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(a.name.split(".")[0] for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".")[0])
+        self.assertFalse(imported & {"socket", "urllib", "http", "requests", "ssl", "subprocess", "ftplib", "smtplib"}, imported)
+
 
 if __name__ == "__main__":
     unittest.main()

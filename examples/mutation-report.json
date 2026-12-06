@@ -1,0 +1,10 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "mutants": [
+    {"id": "M001", "file": "src/billing.py", "status": "killed"},
+    {"id": "M002", "file": "src/billing.py", "status": "killed"},
+    {"id": "M003", "file": "src/auth.py", "status": "timeout"},
+    {"id": "M004", "file": "src/auth.py", "status": "killed"},
+    {"id": "M005", "file": "src/util.py", "status": "equivalent", "justification": "Swapping the two operands of an addition cannot change the result."}
+  ]
+}

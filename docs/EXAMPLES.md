@@ -16,6 +16,7 @@ example costs nothing to read and none of them needs a paid service or a secret.
 | `examples/portfolio-report.json` | A clean two-project report for [portfolio-check](PORTFOLIO-CHECK.md). |
 | `examples/outcome-receipts.json` | Three zero-spend receipts for [outcome-report](OUTCOME-REPORT.md), one finished work unit. |
 | `examples/certify-manifest.json` | A passing seven-scenario manifest for [certify-check](CERTIFY-CHECK.md), certified by someone who is not an author. |
+| `examples/mutation-report.json` | A passing four-mutant report plus one justified equivalent mutant for [mutation-check](MUTATION-CHECK.md). |
 | `examples/assurance/WU900.json` | A fully traced assurance packet for a high-risk work unit. |
 | `examples/vertical-slice/app.py` | A disposable localhost app used by [runtime binding](RUNTIME-BINDING.md) and the [vertical-slice runtime](VERTICAL-SLICE-RUNTIME.md). |
 | `examples/chatgpt-scheduled-supervisors.md` | An optional staggered-supervisor pattern for a chat assistant that can only run hourly tasks. |

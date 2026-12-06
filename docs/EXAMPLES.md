@@ -21,6 +21,7 @@ example costs nothing to read and none of them needs a paid service or a secret.
 | `examples/security-report.json` | A passing two-target report for [security-check](SECURITY-CHECK.md), with one waived high finding and one warning. |
 | `examples/quarantine.json` and `examples/quarantine-run.json` | A one-entry quarantine registry and a matching run for [quarantine-check](QUARANTINE-CHECK.md). |
 | `examples/contract-report.json` | A passing four-suite report for [contract-check](CONTRACT-CHECK.md), one suite per kind. |
+| `examples/visual-golden.json` and `examples/visual-capture.json` | A matching eight-entry golden and capture pair for [visual-golden-check](VISUAL-GOLDEN-CHECK.md). |
 | `examples/load-report.json` | A passing three-scenario report for [load-check](LOAD-CHECK.md), inside the default budgets. |
 | `examples/assurance/WU900.json` | A fully traced assurance packet for a high-risk work unit. |
 | `examples/vertical-slice/app.py` | A disposable localhost app used by [runtime binding](RUNTIME-BINDING.md) and the [vertical-slice runtime](VERTICAL-SLICE-RUNTIME.md). |

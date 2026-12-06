@@ -1,0 +1,61 @@
+{
+  "revision": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+  "viewports": [
+    320,
+    1024
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "goldens": [
+    {
+      "id": "welcome",
+      "viewport": 320,
+      "theme": "light",
+      "sha256": "48b56298f277dbc6db88049ad04546f5be33a28231877175fff63765780813aa"
+    },
+    {
+      "id": "welcome",
+      "viewport": 320,
+      "theme": "dark",
+      "sha256": "5d8cfbdb1a0a51c22aa0d2d2d19caa2d5459fc3cc6348e4e3dcd6e6c3a42c3a4"
+    },
+    {
+      "id": "welcome",
+      "viewport": 1024,
+      "theme": "light",
+      "sha256": "a627b15a46fb42bc49acd492ee1e665f1ed2a901519987a202f56cad45ba1f6b"
+    },
+    {
+      "id": "welcome",
+      "viewport": 1024,
+      "theme": "dark",
+      "sha256": "03fcfb87f64c411c2652cb3f23da19aba67b1b00c9dddc765ef79d9a50c1961c"
+    },
+    {
+      "id": "mission-control",
+      "viewport": 320,
+      "theme": "light",
+      "sha256": "38f3b7a9df8531ea78d2fbff925c5ae973bd082956850abc36891bc9150eafc3"
+    },
+    {
+      "id": "mission-control",
+      "viewport": 320,
+      "theme": "dark",
+      "sha256": "958f1d0ec6485530bae45ee60b9025f2455020afc71ccc3b90603d2038322462"
+    },
+    {
+      "id": "mission-control",
+      "viewport": 1024,
+      "theme": "light",
+      "sha256": "32d66241acd4c36e9e571373934d923c82a7f5ba2a4ea78e2b00bb29bba8fdd1"
+    },
+    {
+      "id": "mission-control",
+      "viewport": 1024,
+      "theme": "dark",
+      "sha256": "b10eb6c5e17a7fdd6642dfe7e937ac871a01dab9e3f458132081af5248d71620"
+    }
+  ]
+}

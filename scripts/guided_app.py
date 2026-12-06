@@ -639,6 +639,49 @@ def run_brief_status(brief_file: Path) -> dict:
     return data
 
 
+def run_brief_diff(before: Path, after: Path) -> list[str]:
+    """Existing `brief-diff --json` between two saved drafts; bounded, one-line, plain-text change lines (escaped when rendered)."""
+    try:
+        done = subprocess.run([sys.executable, str(ROOT / "onecompany.py"), "brief-diff", "--json", str(before), str(after)],
+                              cwd=str(ROOT), capture_output=True, text=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValueError("brief-diff command timed out") from None
+    if done.returncode != 0:
+        raise ValueError(_one_line((done.stderr or "brief-diff refused").strip().splitlines()[0] if (done.stderr or "").strip() else "brief-diff refused"))
+    data = json.loads(done.stdout, object_pairs_hook=_reject_duplicate_keys)
+    changes = data.get("changed_fields") if isinstance(data, dict) else None
+    if (not isinstance(data, dict) or data.get("status") != "PREVIEW_ONLY_NOT_APPROVED" or data.get("implementation_authorized") is not False
+            or not isinstance(changes, list) or any(not isinstance(c, dict) or c.get("field") not in BRIEF_FIELDS for c in changes)):
+        raise ValueError("unexpected brief-diff output")
+    if not changes:
+        return ["No answers changed."]
+    lines = [_one_line(f"{c['field'].replace('_', ' ')}: {c.get('before')!s} -> {c.get('after')!s}")[:MAX_DETAIL_CHARS] for c in changes[:MAX_DETAIL_ITEMS]]
+    return lines + ([f"{len(changes) - MAX_DETAIL_ITEMS} more changed answers not shown."] if len(changes) > MAX_DETAIL_ITEMS else [])
+
+
+def current_answers(brief_file: Path) -> dict:
+    """Answers of the saved draft for prefilling; anything unreadable prefills nothing."""
+    try:
+        answers = json.loads(brief_file.read_text(encoding="utf-8")).get("answers")
+        return answers if isinstance(answers, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def revise_form(csrf: str, answers: dict, diff_lines: list[str]) -> str:
+    """Revise the saved draft (answers prefilled, escaped) and show what the last revision changed. Never approves."""
+    limits = {"audience": 400, "problem": 1000, "outcome": 1000, "first_feature": 1000, "constraints": 1200}
+    rows = "".join(f'<p><label>Revise {n.replace("_", " ")}<br><textarea name="{n}" maxlength="{limits[n]}" rows="3" cols="50"'
+                   f'{"" if n == "constraints" else " required"}>{html.escape(str(answers.get(n, "")))}</textarea></label></p>' for n in BRIEF_FIELDS)
+    shown = ""
+    if diff_lines:
+        shown = '<h3>Last revision: what changed</h3><ul aria-label="Changes">' + "".join(f"<li>{html.escape(x)}</li>" for x in diff_lines) + "</ul>"
+    return (shown + '<h3>Revise the saved draft</h3><form method="post" action="/brief/revise">' + rows +
+            f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Save revised draft and show changes</button></form>'
+            '<p>A revision replaces the current draft only after the save, the status check and the change preview all succeed. '
+            'Any admission preview you started is cancelled. It never approves the brief or starts work.</p>')
+
+
 def brief_form(csrf: str) -> str:
     """The Brief form: labelled fields mirroring product_brief.FIELDS limits; submitting only saves a draft."""
     limits = {"audience": 400, "problem": 1000, "outcome": 1000, "first_feature": 1000, "constraints": 1200}
@@ -753,6 +796,8 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
     brief_status_file = Path(session.name) / "brief-status.json" if session else None
     brief_lock = threading.Lock()
     brief_inputs = {"target": "", "repository": ""}  # what the saved brief was assessed against
+    diff_lines: list[str] = []  # bounded brief-diff lines of the last accepted revision
+    revisions = [0]
     pending: dict[str, dict] = {}  # one-time confirmation tickets, newest only
     admitted: list[tuple[str, str]] = []  # (id, title) confirmed by approve-brief --owner-ack in this session only
     origin: list[str] = []  # filled after bind: the only Host/Origin accepted
@@ -780,7 +825,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                                   '<input name="declare" required maxlength="200" pattern="[a-z0-9_-]+(,[a-z0-9_-]+)*"></label> '
                                   f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Propose team</button></form>'
                                   '<p>This only proposes. Nothing is approved or qualified.</p>'),
-                                 "brief": brief_form(csrf) + (approve_form(csrf) if brief_status_file.exists() else "")} if interactive else None
+                                 "brief": brief_form(csrf) + (revise_form(csrf, current_answers(brief_file), diff_lines) + approve_form(csrf) if brief_status_file.exists() else "")} if interactive else None
                 self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, onboard, forms, admitted_lines(admitted) if interactive else None), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
@@ -791,9 +836,10 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             self._send(405, "method not allowed\n", allow=True)
 
         def do_POST(self) -> None:  # noqa: N802
-            if not interactive or self.path not in ("/team", "/brief", "/approve/preview", "/approve/confirm"):
+            if not interactive or self.path not in ("/team", "/brief", "/brief/revise", "/approve/preview", "/approve/confirm"):
                 return self._refuse()
-            is_brief = self.path == "/brief"
+            is_revise = self.path == "/brief/revise"
+            is_brief = self.path in ("/brief", "/brief/revise")
             is_approve = self.path.startswith("/approve/")
             host_ok = self.headers.get("Host") == origin[0]
             origin_header = self.headers.get("Origin")
@@ -818,6 +864,8 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                 return self._send(400, "bad request\n")
             if not secrets.compare_digest(token.encode("utf-8"), csrf.encode("utf-8")):
                 return self._send(403, "forbidden\n")
+            if is_revise:
+                return self._revise(fields)
             if is_brief:
                 try:
                     with brief_lock:
@@ -848,6 +896,30 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                     raise
             except (ValueError, OSError) as exc:
                 return self._send(422, f"REFUSED: {exc}\n")
+            self._see_other()
+
+        def _revise(self, fields: dict[str, str]) -> None:
+            """POST /brief/revise: new exclusive draft, status and diff via the existing commands; swap in only if all succeed."""
+            if "target" in fields or "repository" in fields:
+                return self._send(400, "bad request\n")  # a revision keeps the project the draft was assessed against
+            with brief_lock:
+                if not brief_status_file.exists():
+                    return self._send(422, "REFUSED: save a brief first\n")
+                revisions[0] += 1
+                new_file = Path(session.name) / f"brief-rev-{revisions[0]}.json"
+                try:
+                    run_brief({**fields, **{k: v for k, v in brief_inputs.items() if v}}, new_file)
+                    status_data = run_brief_status(new_file)
+                    lines = run_brief_diff(brief_file, new_file)
+                    staged = Path(session.name) / f"brief-status-rev-{revisions[0]}.json"
+                    staged.write_text(json.dumps(status_data), encoding="utf-8")
+                    os.replace(new_file, brief_file)
+                    os.replace(staged, brief_status_file)
+                except (ValueError, OSError) as exc:
+                    new_file.unlink(missing_ok=True)  # the previous draft stays current
+                    return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
+                pending.clear()  # a preview ticket for the old draft can no longer be confirmed
+                diff_lines[:] = lines
             self._see_other()
 
         def _approve(self, length: int) -> None:

@@ -1,0 +1,7 @@
+{
+  "results": {
+    "tests.test_sync.test_retry_window": "fail",
+    "tests.test_sync.test_roundtrip": "pass",
+    "tests.test_auth.test_login": "pass"
+  }
+}

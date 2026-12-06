@@ -198,6 +198,16 @@ class ImmutableRevisionVectors(GraphFixture):
         self.edit("requirements-revision-ledger.json", lambda d: d["requirements"]["FR-002"].append({"revision": 2, "digest": self.digest("FR-002")}))
         self.assertEqual(self.planning_errors(), [])
 
+    def test_print_ledger_preserves_history_and_retired_entries(self):
+        reqs = [{"id": "FR-002", "status": "approved", "revision": 2, "statement": "x"}]
+        existing = {"requirements": {"FR-002": [{"revision": 1, "digest": "old"}], "FR-099": [{"revision": 1, "digest": "gone"}]}}
+        out = planning_validate.merged_ledger(reqs, {}, existing)["requirements"]
+        self.assertEqual([e["revision"] for e in out["FR-002"]], [1, 2])
+        self.assertEqual(out["FR-002"][0], {"revision": 1, "digest": "old"})
+        self.assertEqual(out["FR-099"], [{"revision": 1, "digest": "gone"}])
+        again = planning_validate.merged_ledger(reqs, {}, {"requirements": out})["requirements"]
+        self.assertEqual(again, out)
+
     def test_revision_decrease_is_rejected(self):
         self.edit("requirements-catalog.json", lambda d: self.requirement(d, "FR-002").update(statement=self.requirement(d, "FR-002")["statement"] + " Extra.", revision=2))
         self.edit("requirements-revision-ledger.json", lambda d: d["requirements"]["FR-002"].append({"revision": 2, "digest": self.digest("FR-002")}))

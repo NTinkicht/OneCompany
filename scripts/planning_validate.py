@@ -35,6 +35,18 @@ def requirement_digest(req: dict[str, Any], ac_map: dict[str, dict[str, Any]]) -
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")).hexdigest()
 
 
+def merged_ledger(requirements: list[dict[str, Any]], ac_map: dict[str, dict[str, Any]], existing: dict[str, Any]) -> dict[str, Any]:
+    """Ledger for --print-ledger: keeps every recorded revision (and retired requirements) and appends only a revision not yet recorded."""
+    recorded = existing.get("requirements", {}) if isinstance(existing, dict) else {}
+    out: dict[str, list[dict[str, Any]]] = {k: [dict(e) for e in v] for k, v in recorded.items() if isinstance(v, list)}
+    for req in requirements:
+        if req.get("status") not in BASELINED: continue
+        history = out.setdefault(req["id"], [])
+        if not history or history[-1].get("revision") != req.get("revision"):
+            history.append({"revision": req["revision"], "digest": requirement_digest(req, ac_map)})
+    return {"$schema": "./schemas/requirements-revision-ledger.schema.json", "schema_version": "1.0", "requirements": out}
+
+
 def revision_ledger_errors(requirement_map: dict[str, dict[str, Any]], ac_map: dict[str, dict[str, Any]], ledger: dict[str, Any]) -> list[str]:
     """OC-P0-02: an approved requirement's content is immutable per revision; changing it needs a revision bump and a new ledger entry, and the revision never decreases."""
     errors: list[str] = []; recorded = ledger.get("requirements", {}) if isinstance(ledger, dict) else {}
@@ -215,7 +227,9 @@ def validate_documents() -> tuple[list[str], list[str]]:
 def main() -> int:
     if "--print-ledger" in sys.argv[1:]:
         catalog = load_json(CONTROL / "requirements-catalog.json"); acs = {ac["id"]: ac for ac in catalog.get("acceptance_criteria", [])}
-        print(json.dumps({"$schema": "./schemas/requirements-revision-ledger.schema.json", "schema_version": "1.0", "requirements": {r["id"]: [{"revision": r["revision"], "digest": requirement_digest(r, acs)}] for r in catalog.get("requirements", []) if r.get("status") in BASELINED}}, indent=2)); return 0
+        try: existing = load_json(CONTROL / LEDGER_FILE)
+        except Exception: existing = {}
+        print(json.dumps(merged_ledger(catalog.get("requirements", []), acs, existing), indent=2)); return 0
     try: errors, warnings = validate_documents()
     except Exception as exc: print(f"ERROR: planning validation could not load control plane: {exc}"); return 1
     for warning in warnings: print(f"WARN: {warning}")

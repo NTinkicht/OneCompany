@@ -1,0 +1,86 @@
+{
+  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "certifier": "independent-reviewer",
+  "authors": [
+    "writer-one"
+  ],
+  "scenarios": [
+    {
+      "id": "create-fresh",
+      "result": "pass",
+      "evidence_sha256": "5a199523717df13bad34d46b34504bb8ce077922eb0276e5cae1dbe50a17d747",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error_rate": 0.0,
+      "p95_ms": 150,
+      "ac_ids": [
+        "AC-CERT-1"
+      ]
+    },
+    {
+      "id": "adopt-existing",
+      "result": "pass",
+      "evidence_sha256": "4cb4ccb3f7a72d80845d24ba7dbc3b3d0a20704e38c184d5f11d3f7d78c9d0ca",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error_rate": 0.0,
+      "p95_ms": 200,
+      "ac_ids": [
+        "AC-CERT-1"
+      ]
+    },
+    {
+      "id": "portfolio-two-app",
+      "result": "pass",
+      "evidence_sha256": "5f20ca95dc2983517843588746d3fe07a2bcfabe3c4c8c4cd02e51ea2ebd1e30",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error_rate": 0.0,
+      "p95_ms": 250,
+      "ac_ids": [
+        "AC-CERT-1"
+      ]
+    },
+    {
+      "id": "failure-ci-red",
+      "result": "pass",
+      "evidence_sha256": "64c6c7ad84eecb989fe254e2dff927c98898712e5b8b1db3df009dcb089d5199",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error_rate": 0.0,
+      "p95_ms": 300,
+      "ac_ids": [
+        "AC-CERT-1"
+      ]
+    },
+    {
+      "id": "failure-reviewer-outage",
+      "result": "pass",
+      "evidence_sha256": "b02dc1a2e3f306ddbe59d183dd5390846b87b4e87b23ea19b8b75814475e22f5",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error_rate": 0.0,
+      "p95_ms": 350,
+      "ac_ids": [
+        "AC-CERT-1"
+      ]
+    },
+    {
+      "id": "failure-budget-exhausted",
+      "result": "pass",
+      "evidence_sha256": "b495be67a223719aab51ea9648d0d0933a7eb2ae3278b64290f0d705b35c403c",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error_rate": 0.0,
+      "p95_ms": 400,
+      "ac_ids": [
+        "AC-CERT-1"
+      ]
+    },
+    {
+      "id": "failure-stale-head",
+      "result": "pass",
+      "evidence_sha256": "fd2d7d3a828e6eaeebda8cdd3eb3268fd8c63165304afcd8b58405bc001c5bfc",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error_rate": 0.0,
+      "p95_ms": 450,
+      "ac_ids": [
+        "AC-CERT-1"
+      ]
+    }
+  ]
+}

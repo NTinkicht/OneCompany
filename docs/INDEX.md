@@ -26,6 +26,7 @@ complete, qualified or approved. `python onecompany.py docs-check` verifies this
 - [Product graph check](PRODUCT-GRAPH.md): the traceability graph, its problem codes and an example report.
 - [Portfolio isolation check](PORTFOLIO-CHECK.md): the multi-project isolation report, its problem codes and an example report.
 - [Outcome and budget report](OUTCOME-REPORT.md): the receipt format, cost classes, confidence labels and an example receipts file.
+- [Certification check](CERTIFY-CHECK.md): the end-to-end certification manifest, fixed scenarios, budgets, finding labels and an example manifest.
 
 ## Operate
 

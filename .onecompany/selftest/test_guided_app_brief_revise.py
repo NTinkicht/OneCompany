@@ -55,6 +55,11 @@ class ReviseTests(base.Harness):
         self.assertEqual(self.revise()[0], 303)
         self.assertIn("No answers changed.", self.req("GET")[2])
 
+    def test_null_optional_answer_prefills_empty_not_the_word_none(self):
+        form = guided_app.revise_form("t", {**ANSWERS, "constraints": None}, [])
+        self.assertIn("></textarea>", re.search(r'<textarea name="constraints".*?</textarea>', form, re.S).group(0))
+        self.assertNotIn(">None<", form)
+
     def test_refused_revision_leaves_the_previous_draft_current(self):
         self.save_brief()
         before = self.brief_path.read_text(encoding="utf-8")

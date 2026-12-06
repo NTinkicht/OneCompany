@@ -655,7 +655,7 @@ def run_brief_diff(before: Path, after: Path) -> list[str]:
         raise ValueError("unexpected brief-diff output")
     if not changes:
         return ["No answers changed."]
-    lines = [_one_line(f"{c['field'].replace('_', ' ')}: {c.get('before')!s} -> {c.get('after')!s}")[:MAX_DETAIL_CHARS] for c in changes[:MAX_DETAIL_ITEMS]]
+    lines = [_one_line(f"{c['field'].replace('_', ' ')}: {'' if c.get('before') is None else c.get('before')!s} -> {'' if c.get('after') is None else c.get('after')!s}")[:MAX_DETAIL_CHARS] for c in changes[:MAX_DETAIL_ITEMS]]
     return lines + ([f"{len(changes) - MAX_DETAIL_ITEMS} more changed answers not shown."] if len(changes) > MAX_DETAIL_ITEMS else [])
 
 
@@ -672,7 +672,7 @@ def revise_form(csrf: str, answers: dict, diff_lines: list[str]) -> str:
     """Revise the saved draft (answers prefilled, escaped) and show what the last revision changed. Never approves."""
     limits = {"audience": 400, "problem": 1000, "outcome": 1000, "first_feature": 1000, "constraints": 1200}
     rows = "".join(f'<p><label>Revise {n.replace("_", " ")}<br><textarea name="{n}" maxlength="{limits[n]}" rows="3" cols="50"'
-                   f'{"" if n == "constraints" else " required"}>{html.escape(str(answers.get(n, "")))}</textarea></label></p>' for n in BRIEF_FIELDS)
+                   f'{"" if n == "constraints" else " required"}>{html.escape("" if answers.get(n) is None else str(answers.get(n)))}</textarea></label></p>' for n in BRIEF_FIELDS)
     shown = ""
     if diff_lines:
         shown = '<h3>Last revision: what changed</h3><ul aria-label="Changes">' + "".join(f"<li>{html.escape(x)}</li>" for x in diff_lines) + "</ul>"

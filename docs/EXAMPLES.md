@@ -23,6 +23,7 @@ example costs nothing to read and none of them needs a paid service or a secret.
 | `examples/contract-report.json` | A passing four-suite report for [contract-check](CONTRACT-CHECK.md), one suite per kind. |
 | `examples/visual-golden.json` and `examples/visual-capture.json` | A matching eight-entry golden and capture pair for [visual-golden-check](VISUAL-GOLDEN-CHECK.md). |
 | `examples/load-report.json` | A passing three-scenario report for [load-check](LOAD-CHECK.md), inside the default budgets. |
+| `examples/design-tokens.json` | A passing two-theme token file for [design-tokens-check](DESIGN-TOKENS-CHECK.md). |
 | `examples/assurance/WU900.json` | A fully traced assurance packet for a high-risk work unit. |
 | `examples/vertical-slice/app.py` | A disposable localhost app used by [runtime binding](RUNTIME-BINDING.md) and the [vertical-slice runtime](VERTICAL-SLICE-RUNTIME.md). |
 | `examples/chatgpt-scheduled-supervisors.md` | An optional staggered-supervisor pattern for a chat assistant that can only run hourly tasks. |

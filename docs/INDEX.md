@@ -33,6 +33,7 @@ complete, qualified or approved. `python onecompany.py docs-check` verifies this
 - [Quarantine check](QUARANTINE-CHECK.md): the quarantine registry and run formats, stale, missing and unregistered entries, exit codes and an example.
 - [Contract check](CONTRACT-CHECK.md): the suite report format, required kinds, problem lines, exit codes and an example report.
 - [Load check](LOAD-CHECK.md): the load report format, budgets, labels, exit codes and an example report.
+- [Visual golden check](VISUAL-GOLDEN-CHECK.md): the golden and capture manifest formats, problem lines, exit codes and an example pair.
 
 ## Operate
 

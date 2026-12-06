@@ -1,0 +1,8 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "scenarios": [
+    {"id": "list-items", "requests": 2000, "errors": 0, "duration_ms": 20000, "p95_ms": 180},
+    {"id": "create-item", "requests": 600, "errors": 0, "duration_ms": 10000, "p95_ms": 420},
+    {"id": "search", "requests": 1000, "errors": 0, "duration_ms": 10000, "p95_ms": 650}
+  ]
+}

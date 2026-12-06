@@ -48,6 +48,17 @@ With `--preview-evidence`, the Preview screen states the exact 40-character revi
 
 With `--ac-coverage`, the Quality screen also shows how many approved acceptance criteria are covered and lists up to five uncovered criterion ids.
 
+## Interactive mode (opt-in, Team form only)
+
+`python onecompany.py guided-app --serve --interactive` adds one write: a form on the Team screen
+that posts `POST /team`. The server then runs the existing `python onecompany.py team --declare <actors> --json`
+(argument list, no shell, 30 s limit) and shows its proposal on the Team screen; the proposal is kept
+only in a private temporary directory for that server session. It never approves anything, qualifies an
+actor or starts work. A write is refused (nothing is run, nothing changes) unless the per-session CSRF token matches,
+`Host` is the bound loopback address and port, any `Origin` is that same origin, the body is a form of at most 1024
+bytes with exactly the `csrf` and `declare` fields, and `declare` is comma-separated actor ids. `--interactive` requires `--serve`
+and cannot be combined with `--status`, `--team` or `--out`. Without it the server stays read-only.
+
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
 (default 8765) configure `--serve`.
@@ -68,6 +79,7 @@ Example, with the saved files `onboard.json` and `team.json`:
 - `--serve` binds only to a literal loopback address (`127.0.0.1` or `::1`), sends no-store and CSP
   headers, and re-reads the input files on every request.
 - `--serve` cannot be combined with `--out`.
+- Only `--serve --interactive` accepts a write (`POST /team`); see Interactive mode above.
 
 ## Related
 

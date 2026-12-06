@@ -1,0 +1,18 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "pages": [
+    {
+      "id": "welcome",
+      "violations": [],
+      "waived": []
+    },
+    {
+      "id": "brief",
+      "violations": [
+        {"rule": "color-contrast", "impact": "serious", "nodes": 2},
+        {"rule": "region", "impact": "moderate", "nodes": 1}
+      ],
+      "waived": ["color-contrast"]
+    }
+  ]
+}

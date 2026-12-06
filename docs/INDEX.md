@@ -28,6 +28,7 @@ complete, qualified or approved. `python onecompany.py docs-check` verifies this
 - [Outcome and budget report](OUTCOME-REPORT.md): the receipt format, cost classes, confidence labels and an example receipts file.
 - [Certification check](CERTIFY-CHECK.md): the end-to-end certification manifest, fixed scenarios, budgets, finding labels and an example manifest.
 - [Mutation check](MUTATION-CHECK.md): the mutation report format, statuses, score, exit codes and an example report.
+- [Accessibility check](A11Y-CHECK.md): the accessibility report format, impacts, waivers, output lines, exit codes and an example report.
 - [Load check](LOAD-CHECK.md): the load report format, budgets, labels, exit codes and an example report.
 
 ## Operate

@@ -69,6 +69,18 @@ class InstallSkillTests(unittest.TestCase):
             self.assertEqual(mod.install(mod.SOURCE, dest, True)[0], 0)
             self.assertFalse((dest / ".onecompany.backup").exists())
 
+    def test_interrupted_swap_is_recovered_before_retry(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            self.assertEqual(mod.install(mod.SOURCE, dest, False)[0], 0)
+            (dest / "onecompany" / "LOCAL.md").write_text("mine")
+            (dest / "onecompany").rename(dest / ".onecompany.backup")  # interrupted swap
+            with mock.patch.object(mod.shutil, "copytree", side_effect=OSError("disk full")):
+                code, _ = mod.install(mod.SOURCE, dest, True)
+            self.assertEqual(code, 1)
+            self.assertEqual((dest / "onecompany" / "LOCAL.md").read_text(), "mine")
+
     def test_refuses_symlink_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "skills"

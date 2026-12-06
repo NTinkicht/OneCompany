@@ -37,12 +37,14 @@ def install(source: Path, dest_root: Path, force: bool) -> tuple[int, str]:
     src_r, tgt_r = source.resolve(), target.resolve()
     if src_r == tgt_r or src_r in tgt_r.parents or tgt_r in src_r.parents:
         return 1, f"refused: source {src_r} and target {tgt_r} overlap"
+    backup = dest_root / ".onecompany.backup"
+    if backup.exists() and not backup.is_symlink() and not target.exists() and not target.is_symlink():
+        backup.rename(target)  # recover an interrupted swap before anything else
     if target.exists() and not force:
         return 1, f"refused: {target} exists (use --force to replace)"
     dest_root.mkdir(parents=True, exist_ok=True)
     # Stage the copy first so a failure never touches an existing install.
     staging = dest_root / ".onecompany.staging"
-    backup = dest_root / ".onecompany.backup"
     for leftover in (staging, backup):
         if leftover.is_symlink() or leftover.is_file():
             leftover.unlink()

@@ -43,6 +43,8 @@ class BootstrapCliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             config = json.loads((Path(temp) / ".onecompany" / "config.json").read_text())
             self.assertEqual(config["project"]["repository"], "acme/widget")
+            ledger = json.loads((Path(temp) / ".onecompany" / "requirements-revision-ledger.json").read_text())
+            self.assertEqual(ledger["requirements"], {})
 
 
 if __name__ == "__main__":

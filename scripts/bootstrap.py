@@ -633,6 +633,7 @@ def initialize_control_plane(
     write_json(target / ".onecompany" / "queue.json", {"$schema": "./schemas/queue.schema.json", "schema_version": "1.1", "work_units": []})
     write_json(target / ".onecompany" / "portfolio.json", {"$schema": "./schemas/portfolio.schema.json", "schema_version": "1.0", "entities": [], "links": []})
     write_json(target / ".onecompany" / "requirements-catalog.json", {"$schema": "./schemas/requirements-catalog.schema.json", "schema_version": "1.0", "requirements": [], "acceptance_criteria": []})
+    write_json(target / ".onecompany" / "requirements-revision-ledger.json", {"$schema": "./schemas/requirements-revision-ledger.schema.json", "schema_version": "1.0", "requirements": {}})
     write_json(target / ".onecompany" / "risk-register.json", {"$schema": "./schemas/risk-register.schema.json", "schema_version": "1.0", "risks": []})
     write_json(target / ".onecompany" / "state.json", INITIAL_STATE)
 

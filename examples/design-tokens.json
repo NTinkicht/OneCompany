@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "dir_support": ["ltr", "rtl"],
+  "min_target_px": 24,
+  "spacing_px": [0, 4, 8, 16, 24],
+  "themes": {
+    "light": {
+      "pairs": [
+        {"name": "text-on-surface", "kind": "text", "fg": "#1A1A1A", "bg": "#FFFFFF"},
+        {"name": "border-on-surface", "kind": "ui", "fg": "#767676", "bg": "#FFFFFF"},
+        {"name": "focus-ring", "kind": "focus", "fg": "#0B5CAD", "bg": "#FFFFFF"}
+      ]
+    },
+    "dark": {
+      "pairs": [
+        {"name": "text-on-surface", "kind": "text", "fg": "#F2F2F2", "bg": "#121212"},
+        {"name": "border-on-surface", "kind": "ui", "fg": "#8A8A8A", "bg": "#121212"},
+        {"name": "focus-ring", "kind": "focus", "fg": "#8AB4F8", "bg": "#121212"}
+      ]
+    }
+  }
+}

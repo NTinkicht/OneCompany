@@ -2,7 +2,7 @@
 
 1. `git clone https://github.com/NTinkicht/OneCompany.git`
 2. `cd OneCompany`
-3. Copy the skill folder into your Claude Code skills directory: `mkdir -p ~/.claude/skills && cp -r skills/onecompany ~/.claude/skills/`
+3. Install the skill into your Claude Code skills directory (local copy only, refuses to overwrite without `--force`): `python scripts/install_skill.py` (use `--dest <dir>` for another skills directory)
 4. Start Claude Code in the checkout and ask: "Use the onecompany skill to turn my idea into a company."
 5. For other agents see `docs/agent-setup/onecompany-skill.md`.
 

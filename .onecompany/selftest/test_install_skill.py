@@ -38,6 +38,20 @@ class InstallSkillTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertNotEqual((dest / "onecompany" / "SKILL.md").read_text(encoding="utf-8"), "mine")
 
+    def test_refuses_source_target_overlap_and_preserves_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "skills" / "onecompany"
+            src.mkdir(parents=True)
+            body = (ROOT / "skills" / "onecompany" / "SKILL.md").read_bytes()
+            (src / "SKILL.md").write_bytes(body)
+            code, msg = mod.install(src, src.parent, True)
+            self.assertEqual(code, 1)
+            self.assertIn("overlap", msg)
+            self.assertEqual((src / "SKILL.md").read_bytes(), body)
+            # positive control: a distinct destination installs
+            code, _ = mod.install(src, Path(tmp) / "other", True)
+            self.assertEqual(code, 0)
+
     def test_refuses_symlink_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "skills"

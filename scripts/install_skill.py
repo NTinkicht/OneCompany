@@ -34,6 +34,9 @@ def install(source: Path, dest_root: Path, force: bool) -> tuple[int, str]:
     target = dest_root / "onecompany"
     if target.is_symlink():
         return 1, f"refused: {target} is a symlink"
+    src_r, tgt_r = source.resolve(), target.resolve()
+    if src_r == tgt_r or src_r in tgt_r.parents or tgt_r in src_r.parents:
+        return 1, f"refused: source {src_r} and target {tgt_r} overlap"
     if target.exists():
         if not force:
             return 1, f"refused: {target} exists (use --force to replace)"

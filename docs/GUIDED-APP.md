@@ -48,16 +48,25 @@ With `--preview-evidence`, the Preview screen states the exact 40-character revi
 
 With `--ac-coverage`, the Quality screen also shows how many approved acceptance criteria are covered and lists up to five uncovered criterion ids.
 
-## Interactive mode (opt-in, Team form only)
+## Interactive mode (opt-in, Team and Brief forms)
 
-`python onecompany.py guided-app --serve --interactive` adds one write: a form on the Team screen
+`python onecompany.py guided-app --serve --interactive` adds two writes. The first is a form on the Team screen
 that posts `POST /team`. The server then runs the existing `python onecompany.py team --declare <actors> --json`
 (argument list, no shell, 30 s limit) and shows its proposal on the Team screen; the proposal is kept
 only in a private temporary directory for that server session. It never approves anything, qualifies an
 actor or starts work. A write is refused (nothing is run, nothing changes) unless the per-session CSRF token matches,
 `Host` is the bound loopback address and port, any `Origin` is that same origin, the body is a form of at most 1024
 bytes with exactly the `csrf` and `declare` fields, and `declare` is comma-separated actor ids. `--interactive` requires `--serve`
-and cannot be combined with `--status`, `--team` or `--out`. Without it the server stays read-only.
+and cannot be combined with `--status`, `--team`, `--brief-status` or `--out`. Without it the server stays read-only.
+
+The second write is a form on the Brief screen (audience, problem, outcome, first feature, optional constraints,
+optional target directory and `OWNER/REPO`) that posts `POST /brief`. The server runs the existing
+`python onecompany.py brief ... --save-to <new file> --json` (argument list, no shell, `--name=value` form so an answer can never be read
+as an option, 60 s limit). The file is created exclusively inside the same private temporary directory, so a second save in
+one session is refused with the command's own text and nothing is overwritten. The Brief screen then shows the status that
+the existing `brief-status` command reports for the saved file (never complete, never approved). All checks of the Team form
+apply (CSRF token, loopback `Host`/`Origin`, form content type); in addition the body is at most 16384 bytes, only the known
+fields may appear, once each, in strict UTF-8, and a draft whose status cannot be shown is removed again. Approval stays a separate explicit command.
 
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
@@ -79,7 +88,7 @@ Example, with the saved files `onboard.json` and `team.json`:
 - `--serve` binds only to a literal loopback address (`127.0.0.1` or `::1`), sends no-store and CSP
   headers, and re-reads the input files on every request.
 - `--serve` cannot be combined with `--out`.
-- Only `--serve --interactive` accepts a write (`POST /team`); see Interactive mode above.
+- Only `--serve --interactive` accepts a write (`POST /team`, `POST /brief`); see Interactive mode above.
 
 ## Related
 

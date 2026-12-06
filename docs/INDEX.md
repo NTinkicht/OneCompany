@@ -27,6 +27,7 @@ complete, qualified or approved. `python onecompany.py docs-check` verifies this
 - [Portfolio isolation check](PORTFOLIO-CHECK.md): the multi-project isolation report, its problem codes and an example report.
 - [Outcome and budget report](OUTCOME-REPORT.md): the receipt format, cost classes, confidence labels and an example receipts file.
 - [Certification check](CERTIFY-CHECK.md): the end-to-end certification manifest, fixed scenarios, budgets, finding labels and an example manifest.
+- [Mutation check](MUTATION-CHECK.md): the mutation report format, statuses, score, exit codes and an example report.
 
 ## Operate
 

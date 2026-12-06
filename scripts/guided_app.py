@@ -15,9 +15,13 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import socket
 import stat
+import subprocess
 import sys
+import tempfile
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,9 +223,10 @@ def theme_vars(data: object, theme: str) -> str:
 
 
 def render(statuses: dict[str, str] | None = None, tokens: object | None = None, rtl: bool = False,
-           details: dict[str, list[str]] | None = None) -> str:
+           details: dict[str, list[str]] | None = None, forms: dict[str, str] | None = None) -> str:
     statuses = statuses or {}
     details = details or {}
+    forms = forms or {}
     for key, value in statuses.items():
         if key not in {s[0] for s in SCREENS} or not isinstance(value, str) or value not in STATES:
             raise ValueError(f"unknown screen or state: {key!r}={value!r}")
@@ -246,7 +251,7 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         sections.append(
             f'<section id="{key}" aria-labelledby="h-{key}"><h2 id="h-{key}">{html.escape(title)}</h2>'
             f'<p class="state" data-state="{statuses.get(key, "empty")}">Status: <strong>{label}</strong></p>'
-            f'<p>{html.escape(blurb)}</p><p>{note}</p>{reasons}'
+            f'<p>{html.escape(blurb)}</p><p>{note}</p>{reasons}{forms.get(key, "")}'
             f'<p>Command: <code>python onecompany.py {cmd}{ARGS.get(cmd, "")}</code></p>'
             f'<p>Options: <code>python onecompany.py {cmd} --help</code></p></section>')
     css = (
@@ -263,6 +268,7 @@ def render(statuses: dict[str, str] | None = None, tokens: object | None = None,
         "nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}"
         "section{border:1px solid var(--border);border-radius:8px;padding:16px;margin-block:16px;"
         "overflow-wrap:anywhere}.state{color:var(--muted)}.state strong{color:var(--fg)}.reasons{margin:0;padding-inline-start:20px}"
+        + (f"form{{margin-block:8px}}input,button{{min-height:{target}px;font:inherit;max-width:100%}}" if forms else "") +
         "@media (min-width:768px){main{display:grid;grid-template-columns:1fr 1fr;gap:16px}"
         "section{margin:0}}@media (min-width:1024px){main{grid-template-columns:repeat(3,1fr)}}"
         "@media (forced-colors:active){section{border-color:CanvasText}a{color:LinkText}.skip:focus{background:Canvas;color:LinkText}"
@@ -343,14 +349,15 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
 
 def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False,
                ac_coverage: str | None = None, team: str | None = None, brief_status: str | None = None,
-               preview_evidence: str | None = None, onboard: str | None = None) -> str:
+               preview_evidence: str | None = None, onboard: str | None = None,
+               forms: dict[str, str] | None = None) -> str:
     """Render from inputs freshly read now; any unreadable input marks every screen as error."""
     try:
         details: dict = {}
         statuses = collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence, onboard, details)
-        return render(statuses, rtl=rtl, details=details)
+        return render(statuses, rtl=rtl, details=details, forms=forms)
     except (OSError, ValueError):
-        return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl)
+        return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl, forms=forms)
 
 
 def statuses_from_ac_coverage(data: object) -> dict[str, str]:
@@ -511,12 +518,58 @@ def merge_details(details: dict, new: dict[str, list[str]]) -> None:
         details[key] = ([*details.get(key, []), *lines])[:MAX_DETAIL_ITEMS]
 
 
+INTERACTIVE_HEADERS = tuple(
+    (n, v + "; form-action 'self'") if n == "Content-Security-Policy" else (n, v) for n, v in SECURITY_HEADERS)
+MAX_FORM_BYTES = 1024
+DECLARE = re.compile(r"^[a-z0-9_-]+(,[a-z0-9_-]+)*$")
+
+
+def parse_team_form(raw: bytes) -> tuple[str, str]:
+    """Exactly one csrf and one declare field, nothing else; returns (csrf, declare) or raises ValueError."""
+    try:
+        pairs = urllib.parse.parse_qsl(raw.decode("ascii"), keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError("malformed form") from None
+    fields: dict[str, str] = {}
+    for key, value in pairs:
+        if key in fields or key not in ("csrf", "declare"):
+            raise ValueError("unexpected or duplicate field")
+        fields[key] = value
+    if set(fields) != {"csrf", "declare"}:
+        raise ValueError("missing field")
+    return fields["csrf"], fields["declare"]
+
+
+def run_team(declare: str) -> dict:
+    """The write: the existing `team` command, argv list, no shell, bounded time; its JSON is the only result."""
+    if len(declare) > 200 or not DECLARE.match(declare):
+        raise ValueError("declare: expected comma-separated actor ids")
+    try:
+        done = subprocess.run([sys.executable, str(ROOT / "onecompany.py"), "team", "--declare", declare, "--json"],
+                              cwd=str(ROOT), capture_output=True, text=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValueError("team command timed out") from None
+    if done.returncode != 0:
+        first = (done.stderr or "refused").strip().splitlines()[:1] or ["refused"]
+        raise ValueError(" ".join("".join(c if c.isprintable() else " " for c in first[0]).split())[:200])
+    plan = json.loads(done.stdout, object_pairs_hook=_reject_duplicate_keys)
+    statuses_from_team(plan)  # refuse anything the page would not accept
+    return plan
+
+
 def make_server(host: str, port: int, status: str | None = None, journey: str | None = None,
                 mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None,
                 team: str | None = None, brief_status: str | None = None,
-                preview_evidence: str | None = None, onboard: str | None = None) -> http.server.HTTPServer:
-    """Read-only server bound to loopback: GET / and /healthz only; no request body is ever read."""
+                preview_evidence: str | None = None, onboard: str | None = None,
+                interactive: bool = False) -> http.server.HTTPServer:
+    """Loopback server: GET / and /healthz; read-only unless interactive (then also POST /team, CSRF-protected)."""
     bind = loopback_host(host)
+    if interactive and (status or team):
+        raise ValueError("serve: --interactive owns the Team input; it cannot be combined with --status or --team")
+    csrf = secrets.token_urlsafe(32)
+    session = tempfile.TemporaryDirectory(prefix="guided-app-") if interactive else None
+    team_file = str(Path(session.name) / "team.json") if session else team
+    origin: list[str] = []  # filled after bind: the only Host/Origin accepted
 
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "OneCompanyGuidedApp"
@@ -526,7 +579,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            for name, value in SECURITY_HEADERS:
+            for name, value in (INTERACTIVE_HEADERS if interactive else SECURITY_HEADERS):
                 self.send_header(name, value)
             if allow:
                 self.send_header("Allow", "GET")
@@ -537,7 +590,11 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path == "/":
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team, brief_status, preview_evidence, onboard), "text/html; charset=utf-8")
+                forms = {"team": (f'<form method="post" action="/team"><label>Declare actors (comma-separated) '
+                                  '<input name="declare" required maxlength="200" pattern="[a-z0-9_-]+(,[a-z0-9_-]+)*"></label> '
+                                  f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Propose team</button></form>'
+                                  '<p>This only proposes. Nothing is approved or qualified.</p>')} if interactive else None
+                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, brief_status, preview_evidence, onboard, forms), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -546,7 +603,50 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
         def _refuse(self) -> None:
             self._send(405, "method not allowed\n", allow=True)
 
-        do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _refuse  # noqa: N815
+        def do_POST(self) -> None:  # noqa: N802
+            if not interactive or self.path != "/team":
+                return self._refuse()
+            host_ok = self.headers.get("Host") == origin[0]
+            origin_header = self.headers.get("Origin")
+            if not host_ok or (origin_header is not None and origin_header != "http://" + origin[0]):
+                return self._send(403, "forbidden\n")
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded":
+                return self._send(415, "unsupported media type\n")
+            length = self.headers.get("Content-Length")
+            if length is None or not length.isascii() or not length.isdigit():
+                return self._send(411, "length required\n")
+            if int(length) > MAX_FORM_BYTES:
+                return self._send(413, "payload too large\n")
+            try:
+                token, declare = parse_team_form(self.rfile.read(int(length)))
+            except ValueError:
+                return self._send(400, "bad request\n")
+            if not secrets.compare_digest(token.encode("utf-8"), csrf.encode("utf-8")):
+                return self._send(403, "forbidden\n")
+            try:
+                plan = run_team(declare)
+                # Unique temp file per request (mkstemp is 0600): overlapping submissions must not share one path.
+                fd, tmp_name = tempfile.mkstemp(prefix=".team-", suffix=".new", dir=os.path.dirname(os.path.abspath(team_file)))
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                        json.dump(plan, handle)
+                    os.replace(tmp_name, team_file)
+                except BaseException:
+                    try:
+                        os.unlink(tmp_name)
+                    except OSError:
+                        pass
+                    raise
+            except (ValueError, OSError) as exc:
+                return self._send(422, f"REFUSED: {exc}\n")
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            for name, value in INTERACTIVE_HEADERS:
+                self.send_header(name, value)
+            self.end_headers()
+
+        do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _refuse  # noqa: N815
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             return
@@ -554,7 +654,15 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
     class Server(http.server.ThreadingHTTPServer):
         address_family = socket.AF_INET6 if ":" in bind else socket.AF_INET
 
-    return Server((bind, port), Handler)
+        def server_close(self) -> None:
+            super().server_close()
+            if session:
+                session.cleanup()
+
+    server = Server((bind, port), Handler)
+    shown = f"[{bind}]" if ":" in bind else bind
+    origin.append(f"{shown}:{server.server_address[1]}")
+    return server
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -571,9 +679,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rtl", action="store_true")
     parser.add_argument("--serve", action="store_true", help="serve read-only on a loopback address instead of rendering once")
     parser.add_argument("--host", default="127.0.0.1", help="loopback address for --serve (default 127.0.0.1)")
+    parser.add_argument("--interactive", action="store_true", help="with --serve: also accept the CSRF-protected Team form (POST /team)")
     parser.add_argument("--port", type=int, default=8765, help="port for --serve (default 8765)")
     args = parser.parse_args(argv)
     try:
+        if args.interactive and not args.serve:
+            raise ValueError("--interactive requires --serve")
         if args.serve:
             if args.out:
                 raise ValueError("--serve is read-only and cannot be combined with --out")
@@ -581,8 +692,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("serve: port out of range")
             if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team or args.brief_status or args.preview_evidence or args.onboard):
                 raise ValueError("use either --status or --journey/--mission-truth, not both")
-            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard)
-            print(f"guided-app: serving read-only on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
+            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard, interactive=args.interactive)
+            print(f"guided-app: serving {'interactive (Team form)' if args.interactive else 'read-only'} on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

@@ -54,6 +54,28 @@ class InteractiveTests(unittest.TestCase):
         self.assertRegex(page, r'id="team".{0,200}?data-state="ready"')
         self.assertNotIn("complete", page.lower())
 
+    def test_overlapping_submissions_both_succeed_with_valid_json(self):
+        # Codex P2 on #741: both handlers shared team.json.new. Hold both mid-write so they overlap.
+        barrier = threading.Barrier(2)
+        real_dump = guided_app.json.dump
+
+        def synced_dump(obj, handle, *a, **kw):
+            try:
+                barrier.wait(timeout=5)
+            except threading.BrokenBarrierError:
+                pass
+            return real_dump(obj, handle, *a, **kw)
+
+        results = []
+        with mock.patch.object(guided_app, "run_team", return_value={"actors": ["claude"]}), mock.patch.object(guided_app.json, "dump", synced_dump):
+            threads = [threading.Thread(target=lambda: results.append(self._post()[0])) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(15)
+        self.assertEqual(sorted(results), [303, 303])
+        self.assertFalse(barrier.broken)  # proves both requests were in the write section together
+
     def test_refusals_never_run_the_command(self):
         cases = {
             "bad token": dict(token="x" * 43),

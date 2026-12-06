@@ -625,11 +625,18 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                 return self._send(403, "forbidden\n")
             try:
                 plan = run_team(declare)
-                tmp = Path(team_file + ".new")
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                    json.dump(plan, handle)
-                os.replace(tmp, team_file)
+                # Unique temp file per request (mkstemp is 0600): overlapping submissions must not share one path.
+                fd, tmp_name = tempfile.mkstemp(prefix=".team-", suffix=".new", dir=os.path.dirname(os.path.abspath(team_file)))
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                        json.dump(plan, handle)
+                    os.replace(tmp_name, team_file)
+                except BaseException:
+                    try:
+                        os.unlink(tmp_name)
+                    except OSError:
+                        pass
+                    raise
             except (ValueError, OSError) as exc:
                 return self._send(422, f"REFUSED: {exc}\n")
             self.send_response(303)

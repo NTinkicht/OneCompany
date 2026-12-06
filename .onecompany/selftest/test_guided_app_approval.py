@@ -204,6 +204,54 @@ class ApprovalFlowTests(Harness):
         self.assertEqual(self.req("POST", "/approve/confirm", confirm)[0], 200)  # positive control: the ticket was never spent
 
 
+def build_section(page):
+    """The Build screen's section of the page (up to the next screen heading)."""
+    start = page.index('<section id="build"')
+    return page[start:page.index("</section>", start)]
+
+
+class BuildScreenAfterAdmissionTests(Harness):
+    """#758: the Build screen shows what this session admitted, never a started or finished build."""
+
+    def test_confirmed_admission_is_shown_on_build_without_changing_its_state(self):
+        self.save_brief()
+        before = build_section(self.req("GET")[2])
+        self.assertNotIn("Admitted:", before)
+        _, _, page = self.preview()
+        self.assertNotIn("Admitted:", build_section(self.req("GET")[2]))  # a preview alone admits nothing
+        self.assertEqual(self.confirm(page)[0], 200)
+        after = build_section(self.req("GET")[2])
+        self.assertIn("Admitted: WU-APP-001: Deliver first feature: Add and finish a checklist item", after)
+        self.assertIn("Not started: no worker, lease or merge was started.", after)
+        state = re.compile(r'data-state="[a-z]+"')
+        self.assertEqual(state.findall(after), state.findall(before))  # admission adds text, never a state
+        self.assertNotIn("omplete", after)
+
+    def test_refused_confirmation_shows_nothing(self):
+        self.save_brief()
+        _, _, page = self.preview()
+        data = json.loads(self.brief_path.read_text(encoding="utf-8"))
+        data["answers"]["outcome"] = "Something else entirely"
+        self.brief_path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(self.confirm(page)[0], 422)
+        self.assertNotIn("Admitted:", self.req("GET")[2])
+        status, _, _ = self.req("POST", "/approve/confirm", self.form({"ticket": "forged"}))
+        self.assertEqual(status, 422)
+        self.assertNotIn("Admitted:", self.req("GET")[2])
+
+    def test_lines_are_bounded_and_escaped(self):
+        lines = guided_app.admitted_lines([(f"WU-{i}", "<b>x</b>\n" + "y" * 400) for i in range(6)])["build"]
+        self.assertEqual(len(lines), 4)
+        self.assertEqual(lines[0][:10], "Admitted: ")
+        self.assertIn("WU-3", lines[0])  # the three newest
+        self.assertTrue(all(len(line) <= guided_app.MAX_DETAIL_CHARS for line in lines))
+        self.assertEqual(lines[-1], "Not started: no worker, lease or merge was started.")
+        self.assertEqual(guided_app.admitted_lines([]), {})
+        page = guided_app.build_page(None, None, None, session_details={"build": lines})
+        self.assertIn("&lt;b&gt;x&lt;/b&gt;", page)
+        self.assertNotIn("<b>x</b>", page)
+
+
 class ReadOnlyTests(Harness):
     interactive = False
 
@@ -213,6 +261,7 @@ class ReadOnlyTests(Harness):
         self.assertNotIn("Admit", page)
         for path in ("/approve/preview", "/approve/confirm"):
             self.assertEqual(self.req("POST", path, self.form(GOOD))[0], 405)
+        self.assertNotIn("Admitted:", self.req("GET")[2])
         self.assertEqual(json.loads(self.queue.read_text())["work_units"], [])
 
 

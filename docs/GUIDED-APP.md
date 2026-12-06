@@ -80,6 +80,11 @@ the form is malformed, the ticket is unknown, already used or replaced by a newe
 (its digest is checked again), or the command itself refuses (brief not ready, unknown planning reference, active WU stream present,
 invalid scope); the command's own first refusal line is shown. Without `--interactive` there is no approval control and both paths answer 405.
 
+After a confirmed admission, the Build screen of that server session lists up to three admitted work units as
+"Admitted: <id>: <title>" followed by "Not started: no worker, lease or merge was started." The lines come only from the
+command's own successful `--owner-ack` result, never from a preview or a refused request; they add text only and never change
+the Build state. They are kept in memory for that server session and are gone after a restart.
+
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
 (default 8765) configure `--serve`.

@@ -351,14 +351,29 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
 def build_page(status: str | None, journey: str | None, mission_truth: str | None, rtl: bool = False,
                ac_coverage: str | None = None, team: str | None = None, brief_status: str | None = None,
                preview_evidence: str | None = None, onboard: str | None = None,
-               forms: dict[str, str] | None = None) -> str:
-    """Render from inputs freshly read now; any unreadable input marks every screen as error."""
+               forms: dict[str, str] | None = None, session_details: dict[str, list[str]] | None = None) -> str:
+    """Render from inputs freshly read now; any unreadable input marks every screen as error.
+
+    session_details are lines the interactive server itself produced (never read from a file); they add text only, never a state.
+    """
     try:
         details: dict = {}
         statuses = collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence, onboard, details)
+        merge_details(details, session_details or {})
         return render(statuses, rtl=rtl, details=details, forms=forms)
     except (OSError, ValueError):
-        return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl, forms=forms)
+        details = {}
+        merge_details(details, session_details or {})
+        return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl, details=details, forms=forms)
+
+
+def admitted_lines(admitted: list[tuple[str, str]]) -> dict[str, list[str]]:
+    """Build-screen lines for work units this server session admitted; an admission is never a started or finished build."""
+    if not admitted:
+        return {}
+    # At most three (newest) so that, after a journey "Next:" line, the not-started line always fits in MAX_DETAIL_ITEMS.
+    lines = [f"Admitted: {wu}: {_one_line(title)}"[:MAX_DETAIL_CHARS] for wu, title in admitted[-3:]]
+    return {"build": [*lines, "Not started: no worker, lease or merge was started."]}
 
 
 def statuses_from_ac_coverage(data: object) -> dict[str, str]:
@@ -739,6 +754,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
     brief_lock = threading.Lock()
     brief_inputs = {"target": "", "repository": ""}  # what the saved brief was assessed against
     pending: dict[str, dict] = {}  # one-time confirmation tickets, newest only
+    admitted: list[tuple[str, str]] = []  # (id, title) confirmed by approve-brief --owner-ack in this session only
     origin: list[str] = []  # filled after bind: the only Host/Origin accepted
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -765,7 +781,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                                   f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Propose team</button></form>'
                                   '<p>This only proposes. Nothing is approved or qualified.</p>'),
                                  "brief": brief_form(csrf) + (approve_form(csrf) if brief_status_file.exists() else "")} if interactive else None
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, onboard, forms), "text/html; charset=utf-8")
+                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, onboard, forms, admitted_lines(admitted) if interactive else None), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -880,6 +896,8 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                     unit = result.get("work_unit") if isinstance(result, dict) else None
                     if not isinstance(unit, dict) or unit.get("id") != held["params"]["wu_id"]:
                         raise ValueError("unexpected approve-brief output")
+                    if all(wu != unit["id"] for wu, _ in admitted):
+                        admitted.append((unit["id"], held["title"]))
                 except (ValueError, OSError) as exc:
                     return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
             verb = "already admitted" if result.get("result") == "ALREADY_ADMITTED" else "admitted"

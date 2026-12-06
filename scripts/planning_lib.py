@@ -40,7 +40,38 @@ def dependency_closure(work_map: dict[str, dict[str, Any]], start: str) -> set[s
     return result
 
 
+DEFAULT_AGING_STEP = 1.0
+DEFAULT_AGING_CAP = 100.0
+
+
+def aging_bonus(item: dict[str, Any], planning: dict[str, Any]) -> float:
+    """Bounded, deterministic aging term (OC-P0-03).
+
+    Input is the queue-recorded `waiting_rounds` (non-negative integer count of scheduling rounds the
+    unit was READY but not selected); no wall clock is read. The bonus is `min(rounds * step, cap)`,
+    so it is monotonic in waiting and can never exceed `cap`. Invalid or absent input gives 0.
+    """
+    rounds = item.get("waiting_rounds")
+    if isinstance(rounds, bool) or not isinstance(rounds, int) or rounds <= 0:
+        return 0.0
+    aging = (planning.get("prioritization") or {}).get("aging")
+    aging = aging if isinstance(aging, dict) else {}
+    values = []
+    for key, default in (("step", DEFAULT_AGING_STEP), ("cap", DEFAULT_AGING_CAP)):
+        try:
+            value = float(aging.get(key, default))
+        except (TypeError, ValueError):
+            value = default
+        values.append(value if value == value and 0.0 <= value < float("inf") else default)
+    step, cap = values
+    return min(rounds * step, cap)
+
+
 def priority_score(item: dict[str, Any], planning: dict[str, Any]) -> float:
+    return base_priority_score(item, planning) + aging_bonus(item, planning)
+
+
+def base_priority_score(item: dict[str, Any], planning: dict[str, Any]) -> float:
     inputs = item.get("priority_inputs")
     if not isinstance(inputs, dict):
         return float(item.get("priority", 0) or 0)
@@ -419,12 +450,13 @@ def graph_digest(work: list[dict[str, Any]], planning: dict[str, Any] | None = N
                 "dependencies": sorted(str(d) for d in item.get("dependencies", [])),
                 "estimate": item.get("estimate"),
                 "priority_inputs": item.get("priority_inputs"),
+                "waiting_rounds": item.get("waiting_rounds"),
             }
             for item in work
         ),
         key=lambda row: row["id"],
     )
-    policy = (planning or {}).get("prioritization")
+    policy = (planning or {}).get("prioritization")  # includes the optional `aging` step/cap
     return hashlib.sha256(json.dumps({"work": rows, "policy": policy}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

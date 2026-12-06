@@ -600,7 +600,8 @@ def run_brief(fields: dict[str, str], save_to: Path) -> None:
         argv.append("--repository=" + repository)
     for name in BRIEF_FIELDS:
         if name in fields:
-            argv.append("--" + name.replace("_", "-") + "=" + fields[name])  # "=" form: a value can never be read as an option
+            value = fields[name].replace("\r\n", "\n")  # browsers submit textarea line breaks as CRLF; the CLI validator rejects CR
+            argv.append("--" + name.replace("_", "-") + "=" + value)  # "=" form: a value can never be read as an option
     argv += ["--save-to=" + str(save_to), "--json"]
     try:
         done = subprocess.run(argv, cwd=str(ROOT), capture_output=True, text=True, timeout=60, check=False)

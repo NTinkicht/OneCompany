@@ -77,6 +77,21 @@ class BriefWriteTests(unittest.TestCase):
         self.assertEqual(re.search(BRIEF_STATE, page).group(1), "ready")
         self.assertNotIn("complete", page.lower())  # a saved draft is never shown as done or approved
 
+    def test_browser_crlf_line_breaks_in_a_textarea_are_saved(self):
+        saved = []
+        real = guided_app.run_brief_status
+
+        def spy(path):
+            saved.append(Path(path).read_text(encoding="utf-8"))
+            return real(path)
+
+        with mock.patch.object(guided_app, "run_brief_status", spy):
+            status, _, _ = self._post(self._body(problem="First line\r\nSecond line"))
+        self.assertEqual(status, 303)
+        self.assertIn("First line", saved[0])
+        self.assertIn("Second line", saved[0])
+        self.assertNotIn("\r", saved[0])
+
     def test_second_save_is_refused_and_keeps_the_first_file(self):
         self.assertEqual(self._post()[0], 303)
         status, _, text = self._post(self._body(audience="Someone else"))

@@ -1,0 +1,17 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "projects": [
+    {"id": "app-a", "repo": "example-org/app-a", "queue_id": "queue-a", "budget_id": "budget-a", "policy_id": "policy-a", "credential_ref": "cred-a", "preview_url": "http://127.0.0.1:8101/"},
+    {"id": "app-b", "repo": "example-org/app-b", "queue_id": "queue-b", "budget_id": "budget-b", "policy_id": "policy-b", "credential_ref": "cred-b", "preview_url": "http://127.0.0.1:8102/"}
+  ],
+  "leases": [
+    {"id": "lease-a", "project": "app-a", "repo": "example-org/app-a"},
+    {"id": "lease-b", "project": "app-b", "repo": "example-org/app-b"}
+  ],
+  "approvals": [
+    {"id": "approval-a", "project": "app-a", "scope_project": "app-a"}
+  ],
+  "accesses": [
+    {"id": "access-a", "project": "app-a", "target_project": "app-a", "kind": "data"}
+  ]
+}

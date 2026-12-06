@@ -13,7 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import next_work  # noqa: E402
-from planning_lib import DependencyCycleError, critical_path, rank_work, select_parallel_set  # noqa: E402
+from planning_lib import (  # noqa: E402
+    DependencyCycleError,
+    aging_bonus,
+    critical_path,
+    graph_digest,
+    rank_work,
+    select_parallel_set,
+)
 
 
 def planning(slots: int = 3) -> dict:
@@ -249,6 +256,78 @@ class DrainNoStarvationTests(unittest.TestCase):
         self.assertEqual(sorted(order), sorted(["WU-HI", "WU-HI-SIB", "WU-MID", "WU-LOW", "WU-DEP"]))
         self.assertEqual(len(order), len(set(order)))
         self.assertLess(order.index("WU-LOW"), order.index("WU-DEP"))
+
+
+class AgingTests(unittest.TestCase):
+    """Bounded deterministic aging (queue-recorded waiting_rounds) excludes starvation."""
+
+    def simulate(self, with_aging, rounds=20):
+        low = wu("WU-LOW", ["a/**"], value=1)
+        work = [low]
+        picked_log = []
+        for n in range(rounds):
+            work.append(wu(f"WU-NEW-{n:02d}", ["a/**"], value=5))
+            plan = select_parallel_set(work, planning(slots=1))
+            picked = ids(plan["selected"])
+            picked_log.append(picked)
+            for item in work:
+                if item["id"] in picked:
+                    item["status"] = "DONE"
+                elif with_aging and item["status"] == "READY":
+                    item["waiting_rounds"] = int(item.get("waiting_rounds", 0)) + 1
+            if "WU-LOW" in picked:
+                return n, picked_log
+        return None, picked_log
+
+    def test_without_aging_low_priority_unit_starves_under_continuous_arrivals(self):
+        # Positive control: the starvation scenario is real when no aging input is recorded.
+        selected_round, log = self.simulate(with_aging=False)
+        self.assertIsNone(selected_round)
+        self.assertTrue(all(picked for picked in log))
+
+    def test_starved_unit_eventually_outranks_new_arrivals_within_bound(self):
+        selected_round, _ = self.simulate(with_aging=True)
+        self.assertIsNotNone(selected_round)
+        # score gap is 4 and the default step is 1, so the unit wins by round 5 at the latest
+        self.assertLessEqual(selected_round, 5)
+
+    def test_bonus_is_bounded_monotonic_and_ignores_invalid_input(self):
+        plan = planning()
+        self.assertEqual(aging_bonus({}, plan), 0.0)
+        self.assertEqual(aging_bonus({"waiting_rounds": 3}, plan), 3.0)
+        self.assertEqual(aging_bonus({"waiting_rounds": 10**9}, plan), 100.0)
+        for bad in (True, -4, 2.5, "7", None, [3]):
+            self.assertEqual(aging_bonus({"waiting_rounds": bad}, plan), 0.0, bad)
+        custom = planning()
+        custom["prioritization"]["aging"] = {"step": 0.5, "cap": 2}
+        self.assertEqual(aging_bonus({"waiting_rounds": 3}, custom), 1.5)
+        self.assertEqual(aging_bonus({"waiting_rounds": 50}, custom), 2.0)
+        for bad_policy in ({"step": "x", "cap": -1}, {"step": float("nan")}, {"cap": float("inf")}):
+            custom["prioritization"]["aging"] = bad_policy
+            self.assertLessEqual(aging_bonus({"waiting_rounds": 10**9}, custom), 100.0)
+
+    def test_absent_waiting_rounds_leaves_existing_ranking_unchanged(self):
+        work = [wu("WU-A", ["a/**"], value=5), wu("WU-B", ["b/**"], value=3)]
+        self.assertEqual(ids(rank_work(work, planning())), ["WU-A", "WU-B"])
+
+    def test_ranking_with_aging_is_permutation_invariant(self):
+        work = [
+            wu("WU-A", ["a/**"], value=5),
+            wu("WU-B", ["b/**"], value=1),
+            wu("WU-C", ["c/**"], value=2),
+            wu("WU-D", ["d/**"], value=2),
+        ]
+        work[1]["waiting_rounds"] = 6
+        expected = ids(rank_work(work, planning()))
+        self.assertEqual(expected[0], "WU-B")
+        for perm in (list(reversed(work)), work[2:] + work[:2], [work[1], work[3], work[0], work[2]]):
+            self.assertEqual(ids(rank_work(perm, planning())), expected)
+
+    def test_waiting_rounds_is_part_of_the_graph_digest(self):
+        work = [wu("WU-A", ["a/**"])]
+        before = graph_digest(work, planning())
+        work[0]["waiting_rounds"] = 1
+        self.assertNotEqual(before, graph_digest(work, planning()))
 
 
 if __name__ == "__main__":

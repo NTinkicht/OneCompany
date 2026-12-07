@@ -655,7 +655,10 @@ def run_brief_diff(before: Path, after: Path) -> list[str]:
         raise ValueError("unexpected brief-diff output")
     if not changes:
         return ["No answers changed."]
-    lines = [_one_line(f"{c['field'].replace('_', ' ')}: {'' if c.get('before') is None else c.get('before')!s} -> {'' if c.get('after') is None else c.get('after')!s}")[:MAX_DETAIL_CHARS] for c in changes[:MAX_DETAIL_ITEMS]]
+    def side(v: object) -> str:
+        text = _one_line("" if v is None else str(v))
+        return text if len(text) <= 80 else text[:79] + "…"
+    lines = [f"{c['field'].replace('_', ' ')}: {side(c.get('before'))} -> {side(c.get('after'))}"[:MAX_DETAIL_CHARS] for c in changes[:MAX_DETAIL_ITEMS]]
     return lines + ([f"{len(changes) - MAX_DETAIL_ITEMS} more changed answers not shown."] if len(changes) > MAX_DETAIL_ITEMS else [])
 
 

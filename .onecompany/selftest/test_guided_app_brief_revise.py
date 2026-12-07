@@ -55,6 +55,17 @@ class ReviseTests(base.Harness):
         self.assertEqual(self.revise()[0], 303)
         self.assertIn("No answers changed.", self.req("GET")[2])
 
+    def test_long_answers_keep_both_sides_of_the_change_visible(self):
+        self.save_brief()
+        self.assertEqual(self.revise(problem="P" * 300)[0], 303)
+        self.assertEqual(self.revise(problem="Q" * 300)[0], 303)
+        page = self.req("GET")[2]
+        line = re.search(r"<li>(problem: [^<]*)</li>", page).group(1)
+        self.assertIn("P", line.split(" -&gt; ")[0])
+        self.assertIn("Q", line.split(" -&gt; ")[1])
+        self.assertIn("…", line)
+        self.assertLessEqual(len(line.replace("&gt;", ">")), guided_app.MAX_DETAIL_CHARS)
+
     def test_null_optional_answer_prefills_empty_not_the_word_none(self):
         form = guided_app.revise_form("t", {**ANSWERS, "constraints": None}, [])
         self.assertIn("></textarea>", re.search(r'<textarea name="constraints".*?</textarea>', form, re.S).group(0))

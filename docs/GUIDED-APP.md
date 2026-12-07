@@ -68,6 +68,16 @@ the existing `brief-status` command reports for the saved file (never complete, 
 apply (CSRF token, loopback `Host`/`Origin`, form content type); in addition the body is at most 16384 bytes, only the known
 fields may appear, once each, in strict UTF-8, and a draft whose status cannot be shown is removed again.
 
+Once a draft is saved, the Brief screen also offers a revision form (`POST /brief/revise`) with the five answers prefilled. The server
+re-runs the existing `brief --save-to <new file>` with the same target and `OWNER/REPO` as the first save (a revision cannot change
+them), then `brief-status` on the new file, then `python onecompany.py brief-diff --json <previous> <revised>`. Only when all three
+succeed does the revised file become the current draft, and then the Brief screen lists up to five escaped `field: before -> after`
+lines (each at most 200 characters) from the command's own output, or "No answers changed." If any step refuses, the previous draft
+stays current, the new file is removed and the command's first refusal line is shown. Any admission preview made before a revision is
+discarded, so its confirmation is refused ("no matching preview: preview again"; the digest check also covers it). The same CSRF,
+loopback `Host`/`Origin`, content type, size and form-shape refusals apply, and the form may not carry `target` or `repository`.
+A revision never approves the brief. There is no revision control or route without `--interactive`.
+
 The third write is a two-step owner-confirmed admission, shown on the Brief screen only after a draft is saved. Step 1 is a form
 (work unit id, full 40-character head and base commits, planning reference, write scope one path per line) that posts
 `POST /approve/preview`. The server runs the existing `python onecompany.py approve-brief ... --approve-wu <id>` without `--owner-ack`,

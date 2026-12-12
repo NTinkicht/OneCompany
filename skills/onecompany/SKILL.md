@@ -13,6 +13,9 @@ Run every command from a OneCompany source checkout. Each step states what is on
 2. Draft the Product Brief with the owner's own answers (read-only unless `--save-to` is given):
    `python onecompany.py brief --target <target> --repository <repository> --audience "<who>" --problem "<problem>" --outcome "<outcome>" --first-feature "<feature>" --constraints "<constraints>" --save-to <new-file>`
 3. Review the next steps (read-only, never an approval): `python onecompany.py journey --target <target> --repository <repository> --brief <saved-file>`
+   To follow along in a browser, save the same journey as JSON and start the read-only guided app on the user's own machine, then have the user open `http://127.0.0.1:8765/`:
+   `python onecompany.py journey --target <target> --repository <repository> --brief <saved-file> --json > <journey-file>`
+   `python onecompany.py guided-app --serve --journey <journey-file>` (loopback only; shows the Welcome to Mission Control screens and never approves anything)
 4. Stop. Show the brief and journey to the user and ask for conversational confirmation that the brief is right. This is not yet a work-unit approval.
 5. Propose roles for the LLM subscriptions the user declares (read-only proposal): `python onecompany.py team --declare claude,chatgpt,codex`
 6. After the user confirms, install the control plane in the target: `python onecompany.py bootstrap --target <target> --repository <repository>` (new repository) or follow `docs/UPGRADING.md` (existing deployment). Admission needs the installed target queue.

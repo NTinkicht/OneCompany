@@ -100,6 +100,22 @@ class SkillPackageTests(unittest.TestCase):
                 self.assertIn("--repository <repository>", line, (doc.name, cmd))
             self.assertLess(text.index("onecompany.py bootstrap"), text.index("approve-brief"), doc.name)
 
+    def test_interactive_guided_app_is_offered_with_owner_only_admission(self):
+        help_text = _help("guided-app")
+        self.assertIn("--interactive", help_text)
+        for doc in DOCS:
+            text = doc.read_text(encoding="utf-8")
+            self.assertIn("guided-app --serve", text, doc.name)
+            for flag in set(re.findall(r"guided-app[^\n`]*?(--[a-z][a-z-]*)", text)):
+                self.assertIn(flag, help_text, f"{doc.name}: {flag}")
+            self.assertIn("--interactive", text, doc.name)
+            self.assertRegex(text, r"(?i)only the user[^\n]*admission|admission[^\n]*(user's own|only the user)", doc.name)
+        skill = SKILL.read_text(encoding="utf-8")
+        line = next(l for l in skill.splitlines() if "--interactive" in l)
+        self.assertIn("loopback only", line)
+        self.assertIn("you never click it", line)
+        self.assertNotRegex(skill, r"(?i)(post to|curl)[^\n]*/approve")
+
     def test_source_only_test_is_excluded_from_installation(self):
         text = (ROOT / "scripts" / "bootstrap.py").read_text(encoding="utf-8")
         self.assertIn('".onecompany/selftest/test_skill_package.py"', text)

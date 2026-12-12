@@ -16,6 +16,7 @@ Run every command from a OneCompany source checkout. Each step states what is on
    To follow along in a browser, save the same journey as JSON and start the read-only guided app on the user's own machine, then have the user open `http://127.0.0.1:8765/`:
    `python onecompany.py journey --target <target> --repository <repository> --brief <saved-file> --json > <journey-file>`
    `python onecompany.py guided-app --serve --journey <journey-file>` (loopback only; shows the Welcome to Mission Control screens and never approves anything)
+   For the no-terminal path, the user may instead run `python onecompany.py guided-app --serve --interactive` (loopback only) and fill in Team, Brief and revisions in the browser. Admission stays the user's own two-step confirmation in that page; you never click it, post to it or run it for them.
 4. Stop. Show the brief and journey to the user and ask for conversational confirmation that the brief is right. This is not yet a work-unit approval.
 5. Propose roles for the LLM subscriptions the user declares (read-only proposal): `python onecompany.py team --declare claude,chatgpt,codex`
 6. After the user confirms, install the control plane in the target: `python onecompany.py bootstrap --target <target> --repository <repository>` (new repository) or follow `docs/UPGRADING.md` (existing deployment). Admission needs the installed target queue.

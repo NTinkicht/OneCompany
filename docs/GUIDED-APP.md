@@ -95,6 +95,10 @@ After a confirmed admission, the Build screen of that server session lists up to
 command's own successful `--owner-ack` result, never from a preview or a refused request; they add text only and never change
 the Build state. They are kept in memory for that server session and are gone after a restart.
 
+The Mission Control screen of that session also shows "Admitted this session: N work unit(s)" and "Next: a worker must take a
+lease; nothing has started." These two lines come first in its reason list so the five-line bound cannot cut them off; they add
+text only and never change the Mission Control state.
+
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
 (default 8765) configure `--serve`.

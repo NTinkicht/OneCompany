@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Measure the create-fresh and adopt-existing certification scenarios (OC-P1-13 slice 2, #798).
+
+Drives the real ``onecompany.py`` CLI in a fresh disposable git repository: brief -> approve-brief preview ->
+owner-acknowledged admission -> runtime-bind (blocked without evidence, then ready with a real loopback app).
+Emits a ``certify-check`` shaped manifest holding ONLY the scenarios that really ran, with measured step
+latency (p95), the share of steps that did not behave as expected, and a digest of the step transcript.
+It never reports the other fixed scenarios, so ``certify-check`` stays NO-GO (MISSING) until they are run.
+No network beyond loopback, no provider, no credentials, no approval beyond the disposable repository.
+Exit 0 all steps behaved, 1 a step misbehaved, 2 unable to run.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "onecompany.py"
+APP = ROOT / "examples" / "vertical-slice" / "app.py"
+HEX40 = re.compile(r"[0-9a-f]{40}")
+WU, RK = "WU-CERT-001", "run/cert-1"
+ANSWERS = ("--audience", "Families", "--problem", "Keep track of small tasks",
+           "--outcome", "See a local checklist", "--first-feature", "Add and finish a checklist item")
+EXISTING = {"README.md": "# Existing project\n", "tests/test_existing.py": "def test_ok():\n    assert True\n"}
+SCENARIO_AC = {"create-fresh": ["AC-CERT-CREATE"], "adopt-existing": ["AC-CERT-ADOPT"]}
+
+
+def _git(ws: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(ws), "-c", "user.email=cert@example.invalid", "-c", "user.name=cert", *args],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _digest(ws: Path, names) -> dict:
+    return {n: hashlib.sha256((ws / n).read_bytes()).hexdigest() for n in names}
+
+
+def p95(values: list[float]) -> int:
+    """Nearest-rank 95th percentile in whole milliseconds (rounded up); 0 for no samples."""
+    if not values:
+        return 0
+    ordered = sorted(values)
+    return int(math.ceil(ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]))
+
+
+class Run:
+    def __init__(self, cli: Path = CLI) -> None:
+        self.cli = cli
+        self.steps: list[dict] = []
+        self.latencies: list[float] = []
+
+    def call(self, name: str, expected: int, *args: str, check=None):
+        start = time.perf_counter()
+        done = subprocess.run([sys.executable, str(self.cli), *args], capture_output=True, text=True, timeout=120)
+        self.latencies.append((time.perf_counter() - start) * 1000)
+        fact = None
+        if done.returncode == expected and check is not None:
+            try:
+                fact = bool(check(done))
+            except (ValueError, KeyError, TypeError, IndexError, OSError):
+                fact = False
+        self.steps.append({"step": name, "expected_exit": expected, "exit": done.returncode, "fact": fact})
+        return done
+
+    def note(self, name: str, ok: bool, fact) -> None:
+        self.steps.append({"step": name, "expected_exit": 0, "exit": 0 if ok else 1, "fact": fact})
+
+    def entry(self, scenario: str, revision: str) -> dict:
+        bad = sum(1 for s in self.steps if s["exit"] != s["expected_exit"] or s["fact"] is False)
+        evidence = json.dumps(self.steps, sort_keys=True, separators=(",", ":")).encode()
+        return {"id": scenario, "result": "pass" if bad == 0 else "fail",
+                "evidence_sha256": hashlib.sha256(evidence).hexdigest(), "revision": revision,
+                "error_rate": round(bad / len(self.steps), 6), "p95_ms": p95(self.latencies),
+                "ac_ids": SCENARIO_AC[scenario]}
+
+
+def run_scenario(scenario: str, revision: str, cli: Path = CLI) -> dict:
+    """Run one scenario in a throwaway repository; the repository is always removed."""
+    with tempfile.TemporaryDirectory(prefix="oc-cert-") as tmp:
+        ws, brief, out = Path(tmp) / "proj", Path(tmp) / "brief.json", Path(tmp) / "runtime.json"
+        (ws / "examples" / "vertical-slice").mkdir(parents=True)
+        shutil.copy(APP, ws / "examples" / "vertical-slice" / "app.py")
+        existing = EXISTING if scenario == "adopt-existing" else {}
+        for name, text in existing.items():
+            (ws / name).parent.mkdir(parents=True, exist_ok=True)
+            (ws / name).write_text(text)
+        _git(ws, "init", "-q")
+        _git(ws, "add", "-A"); _git(ws, "commit", "-q", "-m", "base")
+        base = _git(ws, "rev-parse", "HEAD")
+        (ws / "feature.txt").write_text("x")
+        _git(ws, "add", "-A"); _git(ws, "commit", "-q", "-m", "head")
+        head = _git(ws, "rev-parse", "HEAD")
+        (ws / ".onecompany").mkdir()
+        (ws / ".onecompany" / "queue.json").write_text(json.dumps({"schema_version": "1.1", "work_units": []}))
+        (ws / ".onecompany" / "portfolio.json").write_text(json.dumps({"entities": [{"id": "EPIC-9"}], "links": []}))
+        kept = list(existing) + ["examples/vertical-slice/app.py"]
+        before = _digest(ws, kept)
+
+        def queue() -> list:
+            return json.loads((ws / ".onecompany" / "queue.json").read_text())["work_units"]
+
+        run = Run(cli)
+        approve = ["approve-brief", "--target", str(ws), "--repository", "demo/proj", "--brief", str(brief),
+                   "--head", head, "--base", base]
+        run.call("brief-saved", 0, "brief", "--target", str(ws), "--repository", "demo/proj", *ANSWERS,
+                 "--save-to", str(brief), check=lambda d: brief.is_file() and queue() == [])
+        run.call("admission-preview-changes-nothing", 2, *approve, check=lambda d: "PREVIEW_NOTHING_CHANGED" in d.stdout and queue() == [])
+        run.call("owner-ack-admits-one-ready-unit", 0, *approve, "--approve-wu", WU, "--owner-ack",
+                 "--planning-ref", "EPIC-9", "--write-scope", "src/**",
+                 check=lambda d: [(u["id"], u["status"]) for u in queue()] == [(WU, "READY")]
+                 and not any(k in queue()[0] for k in ("lease", "lease_id", "run_key", "branch_lease")))
+        bind = ["runtime-bind", "--wu", WU, "--run-key", RK, "--workspace", str(ws), "--head", head, "--base", base]
+        run.call("runtime-blocked-without-evidence", 1, *bind,
+                 check=lambda d: json.loads(d.stdout)["projection"]["state"] == "blocked")
+        run.call("runtime-ready-with-evidence", 0, *bind, "--ci", "success", "--tests", "passed", "--out", str(out),
+                 check=lambda d: (lambda b: b["projection"]["state"] == "ready_to_preview"
+                                  and b["projection"]["production_qualified"] is False
+                                  and b["manifest"]["health"]["status"] == 200
+                                  and b["manifest"]["crud_round_trip"]["ok"] is True
+                                  and b["manifest"]["cleanup"]["ok"] is True)(json.loads(d.stdout)))
+        run.note("existing-and-app-files-preserved", _digest(ws, kept) == before, sorted(kept))
+        return run.entry(scenario, revision)
+
+
+def head_revision() -> str:
+    done = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
+    value = done.stdout.strip()
+    if done.returncode or not HEX40.fullmatch(value):
+        raise ValueError("cannot read a 40-hex revision of this checkout")
+    return value
+
+
+def build_manifest(revision: str, certifier: str, authors: list[str], cli: Path = CLI) -> dict:
+    return {"revision": revision, "certifier": certifier, "authors": authors,
+            "scenarios": [run_scenario(s, revision, cli) for s in SCENARIO_AC]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run create-fresh and adopt-existing for real and emit evidence.")
+    parser.add_argument("--certifier", required=True)
+    parser.add_argument("--author", action="append", required=True, help="repeat for each material author")
+    parser.add_argument("--revision", help="40-hex revision (default: this checkout's HEAD)")
+    parser.add_argument("--out", help="write the manifest here (exclusive create); default stdout")
+    args = parser.parse_args(argv)
+    try:
+        if not APP.is_file():
+            raise ValueError("source checkout required (examples/vertical-slice/app.py missing)")
+        revision = args.revision or head_revision()
+        if not HEX40.fullmatch(revision):
+            raise ValueError("revision must be 40 lowercase hex characters")
+        manifest = build_manifest(revision, args.certifier, args.author)
+        text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+        if args.out:
+            with open(args.out, "x", encoding="utf-8") as fh:
+                fh.write(text)
+        else:
+            sys.stdout.write(text)
+    except (OSError, ValueError, subprocess.SubprocessError, KeyError, json.JSONDecodeError) as exc:
+        print(f"UNABLE TO RUN: {exc.__class__.__name__}: {exc}", file=sys.stderr)
+        return 2
+    return 0 if all(s["result"] == "pass" for s in manifest["scenarios"]) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

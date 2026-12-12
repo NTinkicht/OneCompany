@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -484,6 +485,116 @@ class MergeAssuranceTests(unittest.TestCase):
         self.assertEqual(state["last_merge"]["actor"], "human-owner")
         self.assertEqual(state["last_merge"]["platform_login"], "Owner")
         self.assertEqual(len(state["last_merge"]["assurance_attestation_sha256"]), 64)
+
+    # OC-P0-06 exact-revision vectors. Each one starts from the same fixture as
+    # the positive control above (which merges) and changes exactly one input.
+    def run_main_with(self, *overrides) -> tuple[int, str, list[list[str]]]:
+        state = self.state()
+
+        def fake_run(command, cwd=None):
+            if command[:3] == ["gh", "auth", "status"]:
+                return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+            if command[:4] == ["gh", "api", "--method", "PUT"]:
+                return subprocess.CompletedProcess(
+                    command, 0, stdout=json.dumps({"merged": True, "sha": "c" * 40}), stderr=""
+                )
+            raise AssertionError(f"unexpected command: {command}")
+
+        attestation = {
+            "verdict": "PASS",
+            "policy_revision": "quality:q;required-checks:r;identity:i",
+            "head_sha": HEAD,
+            "base_sha": BASE,
+            "review": {"review_id": 42, "reviewer_login": "review-bot"},
+        }
+        out = io.StringIO()
+        with ExitStack() as stack:
+            self.common(stack, state, run_side_effect=fake_run)
+            run_mock = merge.run
+            stack.enter_context(
+                patch.object(
+                    merge,
+                    "_load_assurance_packet",
+                    return_value=(self.packet(), "packet.json", None),
+                )
+            )
+            stack.enter_context(patch.object(merge, "validate_structure", return_value=([], [])))
+            stack.enter_context(
+                patch.object(merge, "verify_trusted_packet", return_value=(attestation, []))
+            )
+            for name, value in overrides:
+                stack.enter_context(patch.object(merge, name, return_value=value))
+            stack.enter_context(
+                patch.object(
+                    sys,
+                    "argv",
+                    ["merge.py", "--actor", "Owner", "--pr", "1", "--assurance-packet", "packet.json"],
+                )
+            )
+            stack.enter_context(redirect_stdout(out))
+            result = merge.main()
+        return result, out.getvalue(), [call.args[0] for call in run_mock.call_args_list]
+
+    def merge_puts(self, commands: list[list[str]]) -> list[list[str]]:
+        return [c for c in commands if c[:4] == ["gh", "api", "--method", "PUT"]]
+
+    def assert_refused_without_merge(self, overrides, fragment: str) -> None:
+        result, output, commands = self.run_main_with(*overrides)
+        self.assertEqual(result, 2, output)
+        self.assertIn(f"REFUSED: {fragment}", output)
+        self.assertEqual(self.merge_puts(commands), [], "a refused merge must not issue the merge PUT")
+
+    def test_positive_control_merges_through_run_main_with(self):
+        result, output, commands = self.run_main_with()
+        self.assertEqual(result, 0, output)
+        self.assertEqual(len(self.merge_puts(commands)), 1)
+        self.assertIn(f"sha={HEAD}", self.merge_puts(commands)[0])
+
+    def test_stale_approval_after_new_push_refuses_before_merge(self):
+        live = dict(self.live(), headRefOid="d" * 40)
+        self.assert_refused_without_merge(
+            [("live_pr", (live, None))],
+            f"expected-head mismatch; approved={HEAD} live={'d' * 40}",
+        )
+
+    def test_branch_behind_base_drift_refuses_before_merge(self):
+        live = dict(self.live(), baseRefOid="e" * 40)
+        self.assert_refused_without_merge(
+            [("live_pr", (live, None))],
+            f"base drift invalidated gate; reviewed_base={BASE} live_base={'e' * 40}",
+        )
+
+    def test_failed_required_ci_at_approved_head_refuses_before_merge(self):
+        self.assert_refused_without_merge(
+            [("evaluate_required_checks", (False, ["required check validate is failure"], []))],
+            "required check validate is failure",
+        )
+
+    def test_untrusted_reviewer_refuses_before_merge(self):
+        self.assert_refused_without_merge(
+            [("_verify_reviewer", (None, ["review author is not a trusted reviewer"]))],
+            "gate reviewer is not currently platform-authorized: "
+            "review author is not a trusted reviewer",
+        )
+
+    def test_reviewer_identity_not_matching_gate_login_refuses_before_merge(self):
+        identity = {"actor_id": "codex", "login": "someone-else", "authorities": ["code_review"]}
+        self.assert_refused_without_merge(
+            [("_verify_reviewer", (identity, []))],
+            "gate login does not match platform-derived reviewer identity",
+        )
+
+    def test_off_scope_diff_refuses_before_merge(self):
+        self.assert_refused_without_merge(
+            [("scope_errors", ["off-scope path: secrets/token.txt"])],
+            "off-scope path: secrets/token.txt",
+        )
+
+    def test_missing_platform_enforcement_refuses_before_merge(self):
+        self.assert_refused_without_merge(
+            [("strict_merge_platform_enforcement", False)],
+            "PLATFORM_ENFORCEMENT_BLOCKED",
+        )
 
 
 if __name__ == "__main__":

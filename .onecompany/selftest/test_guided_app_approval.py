@@ -210,6 +210,12 @@ def mission_section(page):
     return page[start:page.index("</section>", start)]
 
 
+def preview_section(page):
+    """The Preview screen's section of the page."""
+    start = page.index('<section id="preview"')
+    return page[start:page.index("</section>", start)]
+
+
 def build_section(page):
     """The Build screen's section of the page (up to the next screen heading)."""
     start = page.index('<section id="build"')
@@ -247,6 +253,27 @@ class BuildScreenAfterAdmissionTests(Harness):
         self.assertEqual(state.findall(after), state.findall(before))
         self.assertNotIn("omplete", after)
 
+    def test_confirmed_admission_is_shown_on_preview_without_changing_its_state(self):
+        line = "No preview of the admitted work yet: nothing has been built."
+        self.save_brief()
+        before = preview_section(self.req("GET")[2])
+        self.assertNotIn(line, before)
+        _, _, page = self.preview()
+        self.assertNotIn(line, preview_section(self.req("GET")[2]))  # a preview alone admits nothing
+        self.assertEqual(self.confirm(page)[0], 200)
+        after = preview_section(self.req("GET")[2])
+        self.assertIn(line, after)
+        state = re.compile(r'data-state="[a-z]+"')
+        self.assertEqual(state.findall(after), state.findall(before))  # admission adds text, never a state
+        for word in ("omplete", "eployable", "Ready"):
+            self.assertNotIn(word, after)
+
+    def test_preview_line_follows_preview_evidence_lines(self):
+        details = {"preview": ["Revision: " + "a" * 40, "Local disposable preview, not deployable"]}
+        guided_app.merge_details(details, guided_app.admitted_lines([("WU-1", "t")]), first=("mission-control",))
+        self.assertEqual(details["preview"], ["Revision: " + "a" * 40, "Local disposable preview, not deployable",
+                                              "No preview of the admitted work yet: nothing has been built."])
+
     def test_mission_control_lines_survive_a_full_reason_list(self):
         lines = guided_app.admitted_lines([("WU-1", "t"), ("WU-2", "t")])["mission-control"]
         self.assertEqual(lines[0], "Admitted this session: 2 work units")
@@ -272,6 +299,7 @@ class BuildScreenAfterAdmissionTests(Harness):
         self.assertEqual(status, 422)
         self.assertNotIn("Admitted:", self.req("GET")[2])
         self.assertNotIn("Admitted this session", self.req("GET")[2])
+        self.assertNotIn("No preview of the admitted work", self.req("GET")[2])
 
     def test_lines_are_bounded_and_escaped(self):
         lines = guided_app.admitted_lines([(f"WU-{i}", "<b>x</b>\n" + "y" * 400) for i in range(6)])["build"]

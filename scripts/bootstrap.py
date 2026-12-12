@@ -61,6 +61,7 @@ SOURCE_INSTALLATION_SELFTESTS = frozenset({
     ".onecompany/selftest/test_skill_package.py",
     ".onecompany/selftest/test_install_skill.py",
     ".onecompany/selftest/test_plugin_manifest.py",
+    ".onecompany/selftest/test_clean_checkout_install.py",
     ".onecompany/selftest/test_mistral_start_reconcile.py",
     ".onecompany/selftest/test_mistral_pilot_lease.py",
     ".onecompany/selftest/test_grok_cloud_bridge.py",

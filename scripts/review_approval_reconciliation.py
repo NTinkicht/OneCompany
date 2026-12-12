@@ -21,10 +21,12 @@ from dataclasses import dataclass
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 # The complete marker emitted by review_body() in .github/ntk-reviewer/review.py
-# (base is optional only so that its absence is a distinct finding).
+# (base is optional only so that its absence is a distinct finding; the
+# engine field is emitted by review_body() and accepted from the exact set).
 _MARKER_PREFIX = "<!-- ntk-review v1 "
 _MARKER = re.compile(r"<!-- ntk-review v1 head=([0-9a-f]{40}) mode=(comment|approve) "
-                     r"(?:base=([0-9a-f]{40}) )?verdict=(PASS|CHANGES_REQUIRED) floor=[01] -->")
+                     r"(?:base=([0-9a-f]{40}) )?verdict=(PASS|CHANGES_REQUIRED) floor=[01]"
+                     r"(?: engine=(?:mistral|codex))? -->")
 _STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED"})
 _DECISIVE = frozenset({"APPROVED", "CHANGES_REQUESTED"})
 

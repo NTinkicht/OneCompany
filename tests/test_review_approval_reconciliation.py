@@ -101,6 +101,29 @@ class ApprovalAttributionTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertNoApproval(self.attr((review(7, body=body),)), (("7", finding),))
 
+    def test_real_reviewer_body_is_attributed_for_both_engines(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "ntk-reviewer"))
+        import review as reviewer  # noqa: E402
+        result = {"verdict": "PASS", "summary": "ok", "findings": [], "omitted": 0, "downgraded": False}
+        for engine in ("mistral", "codex"):
+            body = reviewer.review_body(HEAD, MAIN, "approve", result, [], "https://x", "APPROVE",
+                                        engine=engine)
+            self.assertIn(f"floor=0 engine={engine} -->", body)
+            got = attribute_approval((review(1, body=body),), HEAD, TRUSTED)
+            self.assertEqual((got.approved_head_sha, got.approved_base_sha, got.approved_by, got.findings),
+                             (HEAD, MAIN, BOT, ()))
+
+    def test_unknown_duplicate_or_misplaced_engine_is_refused(self):
+        good = marker()
+        for bad in (good.replace("floor=0 -->", "floor=0 engine=other -->"),
+                    good.replace("floor=0 -->", "floor=0 engine=codex engine=codex -->"),
+                    good.replace("floor=0 -->", "floor=0 engine=codex extra=1 -->"),
+                    good.replace("floor=0 -->", "floor=0 engine= -->"),
+                    good.replace("mode=approve", "engine=codex mode=approve")):
+            got = attribute_approval((review(1, body=bad),), HEAD, TRUSTED)
+            self.assertEqual(got.findings, (("1", "INVALID_APPROVAL_MARKER"),), bad)
+            self.assertIsNone(got.approved_by)
+
     def test_marker_base_is_reported_for_drift_detection(self):
         result = self.attr((review(7, body=marker(base=OLD_BASE)),))
         self.assertEqual((HEAD, OLD_BASE, BOT), self.triple(result))

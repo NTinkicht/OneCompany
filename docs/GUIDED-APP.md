@@ -99,6 +99,9 @@ The Mission Control screen of that session also shows "Admitted this session: N 
 lease; nothing has started." These two lines come first in its reason list so the five-line bound cannot cut them off; they add
 text only and never change the Mission Control state.
 
+The Preview screen of that session also shows "No preview of the admitted work yet: nothing has been built." after any
+preview-evidence lines (which describe a different, already-built revision); it adds text only and never changes the Preview state.
+
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
 (default 8765) configure `--serve`.

@@ -359,11 +359,11 @@ def build_page(status: str | None, journey: str | None, mission_truth: str | Non
     try:
         details: dict = {}
         statuses = collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence, onboard, details)
-        merge_details(details, session_details or {})
+        merge_details(details, session_details or {}, first=("mission-control",))
         return render(statuses, rtl=rtl, details=details, forms=forms)
     except (OSError, ValueError):
         details = {}
-        merge_details(details, session_details or {})
+        merge_details(details, session_details or {}, first=("mission-control",))
         return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl, details=details, forms=forms)
 
 
@@ -373,7 +373,10 @@ def admitted_lines(admitted: list[tuple[str, str]]) -> dict[str, list[str]]:
         return {}
     # At most three (newest) so that, after a journey "Next:" line, the not-started line always fits in MAX_DETAIL_ITEMS.
     lines = [f"Admitted: {wu}: {_one_line(title)}"[:MAX_DETAIL_CHARS] for wu, title in admitted[-3:]]
-    return {"build": [*lines, "Not started: no worker, lease or merge was started."]}
+    count = len(admitted)
+    return {"build": [*lines, "Not started: no worker, lease or merge was started."],
+            "mission-control": [f"Admitted this session: {count} work unit{'s' if count != 1 else ''}",
+                                "Next: a worker must take a lease; nothing has started."]}
 
 
 def statuses_from_ac_coverage(data: object) -> dict[str, str]:
@@ -528,10 +531,14 @@ def details_from_preview_evidence(data: object) -> dict[str, list[str]]:
     return {"preview": [f"Revision: {data['revision']}", "Local disposable preview, not deployable"]}
 
 
-def merge_details(details: dict, new: dict[str, list[str]]) -> None:
-    """Add reasons without discarding those another input already supplied for the same screen."""
+def merge_details(details: dict, new: dict[str, list[str]], first: tuple[str, ...] = ()) -> None:
+    """Add reasons without discarding those another input already supplied for the same screen.
+
+    Screens named in `first` get the new lines ahead of existing ones, so a bounded list cannot cut them off.
+    """
     for key, lines in new.items():
-        details[key] = ([*details.get(key, []), *lines])[:MAX_DETAIL_ITEMS]
+        merged = [*lines, *details.get(key, [])] if key in first else [*details.get(key, []), *lines]
+        details[key] = merged[:MAX_DETAIL_ITEMS]
 
 
 INTERACTIVE_HEADERS = tuple(

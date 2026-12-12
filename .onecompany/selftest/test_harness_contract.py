@@ -179,4 +179,31 @@ class HarnessContractTests(unittest.TestCase):
         self.assertNotIn("METERED_ALLOWED", COST_CLASSES)
         intent, snapshot = case(); before = repr(snapshot); assess_intent(intent, snapshot); self.assertEqual(repr(snapshot), before)
 
+class TrustedLeaseSnapshotMismatchTests(unittest.TestCase):
+    """OC-P0-11: the trusted side changing (lease reassigned, newer generation) must refuse an unchanged intent."""
+
+    def test_lease_reassigned_to_another_actor_or_capability_is_refused(self):
+        intent, trusted = case()
+        self.assertEqual(assess_intent(intent, replace(trusted, lease_actor="other-bot")).code, "WRONG_ACTOR")
+        self.assertEqual(assess_intent(intent, replace(trusted, lease_capability="review")).code, "CAPABILITY_NOT_LEASED")
+
+    def test_intent_generation_or_run_differing_from_trusted_is_refused(self):
+        intent, trusted = case()
+        for key in (RunKey(KEY.wu_id, KEY.run_id, 4), RunKey(KEY.wu_id, "run-two", 3)):
+            with self.subTest(key=key):
+                self.assertEqual(assess_intent(replace(intent, key=key), trusted).code, "STALE_GENERATION")
+        self.assertEqual(assess_intent(intent, replace(trusted, key=RunKey(KEY.wu_id, KEY.run_id, 4))).code, "STALE_GENERATION")
+
+    def test_tenant_variants_are_refused_not_normalised(self):
+        intent, trusted = case()
+        for project in ("Example/Private-Project", " example/private-project", "example/private-project ", "example/private-project/", "example/other-project"):
+            with self.subTest(project=project):
+                self.assertEqual(assess_intent(replace(intent, project=project), trusted).code, "WRONG_PROJECT")
+        self.assertEqual(assess_intent(intent, replace(trusted, project="example/other-project")).code, "WRONG_PROJECT")
+
+    def test_head_ref_mismatch_against_trusted_is_refused(self):
+        intent, trusted = case()
+        self.assertEqual(assess_intent(intent, replace(trusted, head="c" * 40)).code, "STALE_REVISION")
+
+
 if __name__ == "__main__": unittest.main()

@@ -1,0 +1,13 @@
+{
+  "name": "onecompany",
+  "version": "0.3.0",
+  "description": "Idea-to-company wizard: guides you from a software idea to a OneCompany-managed repository. Proposal-only until you confirm; never approves for you, never asks for secrets, keeps autonomy at L1.",
+  "author": {
+    "name": "NTinkicht",
+    "url": "https://github.com/NTinkicht"
+  },
+  "homepage": "https://github.com/NTinkicht/OneCompany",
+  "repository": "https://github.com/NTinkicht/OneCompany",
+  "license": "Apache-2.0",
+  "keywords": ["onecompany", "wizard", "governance"]
+}

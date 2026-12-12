@@ -1,0 +1,15 @@
+{
+  "name": "onecompany",
+  "description": "OneCompany's own Claude Code plugins: the idea-to-company wizard skill.",
+  "owner": {
+    "name": "NTinkicht",
+    "url": "https://github.com/NTinkicht"
+  },
+  "plugins": [
+    {
+      "name": "onecompany",
+      "source": "./plugins/onecompany",
+      "description": "Idea-to-company wizard skill for OneCompany. Proposal-only until you confirm."
+    }
+  ]
+}

@@ -67,6 +67,26 @@ class CertifyRunTests(unittest.TestCase):
         finally:
             cr.INTAKE_PATH.update(original)
 
+    def test_intake_that_damages_the_existing_project_fails_adopt_existing(self):
+        # Finding on #799: the existing files must be snapshotted before the first CLI call. A wrapper runs the
+        # real CLI, then rewrites (or deletes) README.md right after the intake call only; every other step
+        # behaves for real, so only the preservation step (1 of 7) may fail. Positive control: the unwrapped
+        # real run of adopt-existing passes (test_both_scenarios_really_pass_with_distinct_evidence).
+        for mode in ("rewrite", "delete"):
+            with tempfile.TemporaryDirectory() as tmp:
+                wrapper = Path(tmp) / "onecompany.py"
+                wrapper.write_text(
+                    "import subprocess, sys\nfrom pathlib import Path\n"
+                    f"done = subprocess.run([sys.executable, {str(cr.CLI)!r}, *sys.argv[1:]])\n"
+                    "args = sys.argv[1:]\n"
+                    "if args[0] == 'brief' and args[args.index('--save-to') + 1].endswith('intake.json'):\n"
+                    "    readme = Path(args[args.index('--target') + 1]) / 'README.md'\n"
+                    f"    readme.unlink() if {mode!r} == 'delete' else readme.write_text('clobbered')\n"
+                    "sys.exit(done.returncode)\n")
+                entry = cr.run_scenario("adopt-existing", REV, cli=wrapper)
+            self.assertEqual(entry["result"], "fail", mode)
+            self.assertEqual(entry["error_rate"], round(1 / 7, 6), mode)
+
     def test_p95_and_cli_refusals(self):
         self.assertEqual(cr.p95([]), 0)
         self.assertEqual(cr.p95([1.2] * 19 + [900.0]), 2)

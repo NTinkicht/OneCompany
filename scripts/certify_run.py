@@ -42,7 +42,8 @@ def _git(ws: Path, *args: str) -> str:
 
 
 def _digest(ws: Path, names) -> dict:
-    return {n: hashlib.sha256((ws / n).read_bytes()).hexdigest() for n in names}
+    """sha256 per file; a missing file digests to None so a deletion is a mismatch, never a crash."""
+    return {n: hashlib.sha256((ws / n).read_bytes()).hexdigest() if (ws / n).is_file() else None for n in names}
 
 
 def p95(values: list[float]) -> int:
@@ -95,6 +96,9 @@ def run_scenario(scenario: str, revision: str, cli: Path = CLI) -> dict:
         for name, text in existing.items():
             (ws / name).parent.mkdir(parents=True, exist_ok=True)
             (ws / name).write_text(text)
+        # Snapshot the existing project BEFORE any CLI call, so an intake that rewrites or deletes it is caught
+        # instead of being silently adopted as the baseline; the fixture app is tracked separately once installed.
+        before = _digest(ws, list(existing))
         run = Run(cli)
         # Intake runs first, on the target exactly as presented (create-fresh: empty; adopt-existing: only the
         # existing project), so it must select the scenario's own guided path (Create vs Adopt). Only then is
@@ -115,7 +119,7 @@ def run_scenario(scenario: str, revision: str, cli: Path = CLI) -> dict:
         (ws / ".onecompany" / "queue.json").write_text(json.dumps({"schema_version": "1.1", "work_units": []}))
         (ws / ".onecompany" / "portfolio.json").write_text(json.dumps({"entities": [{"id": "EPIC-9"}], "links": []}))
         kept = list(existing) + ["examples/vertical-slice/app.py"]
-        before = _digest(ws, kept)
+        before.update(_digest(ws, ["examples/vertical-slice/app.py"]))
 
         def queue() -> list:
             return json.loads((ws / ".onecompany" / "queue.json").read_text())["work_units"]

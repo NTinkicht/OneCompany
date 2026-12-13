@@ -53,6 +53,20 @@ class CertifyRunTests(unittest.TestCase):
         self.assertNotEqual(entry["evidence_sha256"], next(
             s for s in self.manifest["scenarios"] if s["id"] == "create-fresh")["evidence_sha256"])
 
+    def test_intake_runs_on_the_presented_target_and_selects_the_scenario_path(self):
+        # Positive control: the real manifest passes with Create for create-fresh and Adopt for adopt-existing.
+        # Expecting the other path must fail the scenario, so the intake check really reads the selected path.
+        swapped = {"create-fresh": "adopt", "adopt-existing": "create"}
+        original = dict(cr.INTAKE_PATH)
+        try:
+            cr.INTAKE_PATH.update(swapped)
+            for scenario in swapped:
+                entry = cr.run_scenario(scenario, REV)
+                self.assertEqual(entry["result"], "fail", scenario)
+                self.assertEqual(entry["error_rate"], round(1 / 7, 6), scenario)  # only the intake step (of 7) misbehaved
+        finally:
+            cr.INTAKE_PATH.update(original)
+
     def test_p95_and_cli_refusals(self):
         self.assertEqual(cr.p95([]), 0)
         self.assertEqual(cr.p95([1.2] * 19 + [900.0]), 2)

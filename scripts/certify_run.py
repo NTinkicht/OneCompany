@@ -32,6 +32,8 @@ ANSWERS = ("--audience", "Families", "--problem", "Keep track of small tasks",
            "--outcome", "See a local checklist", "--first-feature", "Add and finish a checklist item")
 EXISTING = {"README.md": "# Existing project\n", "tests/test_existing.py": "def test_ok():\n    assert True\n"}
 SCENARIO_AC = {"create-fresh": ["AC-CERT-CREATE"], "adopt-existing": ["AC-CERT-ADOPT"]}
+# The guided path each scenario's intake must select on the target as the owner first presents it.
+INTAKE_PATH = {"create-fresh": "create", "adopt-existing": "adopt"}
 
 
 def _git(ws: Path, *args: str) -> str:
@@ -86,13 +88,24 @@ def run_scenario(scenario: str, revision: str, cli: Path = CLI) -> dict:
     """Run one scenario in a throwaway repository; the repository is always removed."""
     with tempfile.TemporaryDirectory(prefix="oc-cert-") as tmp:
         ws, brief, out = Path(tmp) / "proj", Path(tmp) / "brief.json", Path(tmp) / "runtime.json"
-        (ws / "examples" / "vertical-slice").mkdir(parents=True)
-        shutil.copy(APP, ws / "examples" / "vertical-slice" / "app.py")
+        intake = Path(tmp) / "intake.json"
+        ws.mkdir()
+        _git(ws, "init", "-q")
         existing = EXISTING if scenario == "adopt-existing" else {}
         for name, text in existing.items():
             (ws / name).parent.mkdir(parents=True, exist_ok=True)
             (ws / name).write_text(text)
-        _git(ws, "init", "-q")
+        run = Run(cli)
+        # Intake runs first, on the target exactly as presented (create-fresh: empty; adopt-existing: only the
+        # existing project), so it must select the scenario's own guided path (Create vs Adopt). Only then is
+        # the fixture installed. approve-brief re-assesses the installed target and requires the saved brief
+        # to equal that assessment, so admission below uses a brief re-derived after installation.
+        run.call("intake-selects-" + INTAKE_PATH[scenario], 0, "brief", "--target", str(ws),
+                 "--repository", "demo/proj", *ANSWERS, "--save-to", str(intake),
+                 check=lambda d: json.loads(intake.read_text())["project"]["path"] == INTAKE_PATH[scenario]
+                 and not (ws / ".onecompany").exists())
+        (ws / "examples" / "vertical-slice").mkdir(parents=True)
+        shutil.copy(APP, ws / "examples" / "vertical-slice" / "app.py")
         _git(ws, "add", "-A"); _git(ws, "commit", "-q", "-m", "base")
         base = _git(ws, "rev-parse", "HEAD")
         (ws / "feature.txt").write_text("x")
@@ -107,7 +120,6 @@ def run_scenario(scenario: str, revision: str, cli: Path = CLI) -> dict:
         def queue() -> list:
             return json.loads((ws / ".onecompany" / "queue.json").read_text())["work_units"]
 
-        run = Run(cli)
         approve = ["approve-brief", "--target", str(ws), "--repository", "demo/proj", "--brief", str(brief),
                    "--head", head, "--base", base]
         run.call("brief-saved", 0, "brief", "--target", str(ws), "--repository", "demo/proj", *ANSWERS,

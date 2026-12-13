@@ -835,6 +835,9 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             raise ValueError("serve: --interactive --target owns the Discovery input; it cannot be combined with --onboard")
         if len(target) > 300 or any(not c.isprintable() for c in target) or not Path(target).is_dir():
             raise ValueError("serve: --target must be an existing directory")
+        # Resolve once, here: run_onboard runs with cwd=ROOT, so a relative --target would otherwise be re-read against
+        # the OneCompany checkout and discovery would silently assess a different directory than the one validated.
+        target = str(Path(target).resolve())
     csrf = secrets.token_urlsafe(32)
     session = tempfile.TemporaryDirectory(prefix="guided-app-") if interactive else None
     team_file = str(Path(session.name) / "team.json") if session else team

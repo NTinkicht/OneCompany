@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
 import subprocess
 import sys
@@ -78,6 +79,23 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn(f"Path: {report['journey']['path']}", page)
         self.assertIn("Safety blocker: GitHub repository could not be inferred", page)
         self.assertEqual(sorted(p.name for p in self.target.rglob("*")), files)  # nothing written to the project
+
+    def test_relative_target_is_resolved_against_the_launch_directory(self):
+        launch = os.getcwd()
+        os.chdir(self.target.parent)
+        self.addCleanup(os.chdir, launch)
+        port, token = self._start(interactive=True, target="proj")
+        seen = []
+        real_run = guided_app.subprocess.run
+
+        def spy(argv, *a, **kw):
+            seen.extend(x for x in argv if str(x).startswith("--target="))
+            return real_run(argv, *a, **kw)
+
+        with mock.patch.object(guided_app.subprocess, "run", spy):
+            status = self._req("POST", "/discovery", f"csrf={token}".encode(), port=port)[0]
+        self.assertEqual(status, 303)
+        self.assertEqual(seen, ["--target=" + str(self.target.resolve())])  # the validated directory, not ROOT/proj
 
     def test_csrf_is_required_with_positive_control(self):
         before = self._screens()[:2]

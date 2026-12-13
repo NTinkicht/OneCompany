@@ -359,22 +359,27 @@ def build_page(status: str | None, journey: str | None, mission_truth: str | Non
     try:
         details: dict = {}
         statuses = collect_statuses(status, journey, mission_truth, ac_coverage, team, brief_status, preview_evidence, onboard, details)
-        merge_details(details, session_details or {}, first=("mission-control",))
+        merge_details(details, session_details or {}, first=SESSION_FIRST)
         return render(statuses, rtl=rtl, details=details, forms=forms)
     except (OSError, ValueError):
         details = {}
-        merge_details(details, session_details or {}, first=("mission-control",))
+        merge_details(details, session_details or {}, first=SESSION_FIRST)
         return render({key: "error" for key, _, _, _ in SCREENS}, rtl=rtl, details=details, forms=forms)
 
 
+SESSION_FIRST = ("mission-control", "quality")  # session lines that a full five-line reason list must never cut off
+
+
 def admitted_lines(admitted: list[tuple[str, str]]) -> dict[str, list[str]]:
-    """Build/Mission Control/Preview lines for work units this session admitted; an admission is never a started build or a preview."""
+    """Build/Quality/Mission Control/Preview lines for work units this session admitted; an admission is never a started build or a preview."""
     if not admitted:
         return {}
     # At most three (newest) so that, after a journey "Next:" line, the not-started line always fits in MAX_DETAIL_ITEMS.
     lines = [f"Admitted: {wu}: {_one_line(title)}"[:MAX_DETAIL_CHARS] for wu, title in admitted[-3:]]
     count = len(admitted)
     return {"build": [*lines, "Not started: no worker, lease or merge was started."],
+            # First on Quality: ac-coverage counts describe already-approved criteria, never tests of the admitted work.
+            "quality": ["No test evidence for the admitted work yet: nothing has been built."],
             "mission-control": [f"Admitted this session: {count} work unit{'s' if count != 1 else ''}",
                                 "Next: a worker must take a lease; nothing has started."],
             # Appended after any preview-evidence lines, which describe a different, already-built revision.

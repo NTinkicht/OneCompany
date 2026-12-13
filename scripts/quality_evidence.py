@@ -457,43 +457,51 @@ def _bounded_mutation_candidates(
     return result
 
 
-def _tests_kill_mutant(
-    root: Path, timeout: int = 120
-) -> tuple[bool, list[dict[str, Any]]]:
-    commands = [
-        (
-            root / ".onecompany" / "selftest",
-            [
-                sys.executable,
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                ".onecompany/selftest",
-                "-p",
-                "test_*.py",
-            ],
-        ),
-        (
-            root / "tests",
-            [
-                sys.executable,
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                "tests",
-                "-p",
-                "test_*.py",
-            ],
-        ),
-    ]
-    results: list[dict[str, Any]] = []
-    for directory, command in commands:
+def _relevant_test_modules(root: Path, module: str) -> list[tuple[Path, str]]:
+    """Test modules that name the mutated module (word match), per test directory.
+
+    Running only these keeps each mutant's run bounded; a module no test names
+    cannot be killed here and is reported as a survivor (never as killed).
+    """
+    pattern = re.compile(r"\b" + re.escape(module) + r"\b")
+    selected: list[tuple[Path, str]] = []
+    for directory in (root / ".onecompany" / "selftest", root / "tests"):
         if not directory.is_dir():
             continue
+        for test_file in sorted(directory.glob("test_*.py")):
+            try:
+                text = test_file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if pattern.search(text):
+                selected.append((directory, test_file.name))
+    return selected
+
+
+def _tests_kill_mutant(
+    root: Path, module: str, timeout: int = 120
+) -> tuple[bool, list[dict[str, Any]]]:
+    """True only when a relevant test module really fails against the mutant.
+
+    A run that hits ``timeout`` proves nothing about the mutant, so it is
+    recorded as ``timed_out`` and never counted as a kill (fail closed).
+    """
+    results: list[dict[str, Any]] = []
+    for directory, name in _relevant_test_modules(root, module):
+        command = [
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            directory.relative_to(root).as_posix(),
+            "-p",
+            name,
+        ]
         result = _run(command, root, timeout=timeout)
         results.append(result)
+        if result.get("timeout"):
+            continue
         if result["returncode"] != 0:
             return True, results
     return False, results
@@ -525,7 +533,7 @@ def _mutation_score(
                 continue
             ast.fix_missing_locations(mutated)
             path.write_text(ast.unparse(mutated) + "\n", encoding="utf-8")
-            is_killed, _results = _tests_kill_mutant(root)
+            is_killed, results = _tests_kill_mutant(root, path.stem)
             if is_killed:
                 killed += 1
             else:
@@ -533,6 +541,7 @@ def _mutation_score(
                     {
                         "path": path.relative_to(root).as_posix(),
                         "mutation_index": index,
+                        "timed_out": sum(1 for r in results if r.get("timeout")),
                     }
                 )
         finally:

@@ -102,6 +102,10 @@ text only and never change the Mission Control state.
 The Preview screen of that session also shows "No preview of the admitted work yet: nothing has been built." after any
 preview-evidence lines (which describe a different, already-built revision); it adds text only and never changes the Preview state.
 
+The Quality screen of that session also shows "No test evidence for the admitted work yet: nothing has been built." first in its
+reason list (the `--ac-coverage` counts describe already-approved criteria, not tests of the admitted work), so the five-line bound
+cannot cut it off; it adds text only and never changes the Quality state.
+
 Other flags: `--out FILE` writes the page to a file instead of stdout, `--rtl` renders right-to-left,
 `--serve` serves instead of rendering once, `--host` (a literal loopback address) and `--port`
 (default 8765) configure `--serve`.

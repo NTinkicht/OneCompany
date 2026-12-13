@@ -216,6 +216,12 @@ def preview_section(page):
     return page[start:page.index("</section>", start)]
 
 
+def quality_section(page):
+    """The Quality screen's section of the page."""
+    start = page.index('<section id="quality"')
+    return page[start:page.index("</section>", start)]
+
+
 def build_section(page):
     """The Build screen's section of the page (up to the next screen heading)."""
     start = page.index('<section id="build"')
@@ -268,6 +274,32 @@ class BuildScreenAfterAdmissionTests(Harness):
         for word in ("omplete", "eployable", "Ready"):
             self.assertNotIn(word, after)
 
+    def test_confirmed_admission_is_shown_on_quality_without_changing_its_state(self):
+        line = "No test evidence for the admitted work yet: nothing has been built."
+        self.save_brief()
+        before = quality_section(self.req("GET")[2])
+        self.assertNotIn(line, before)
+        _, _, page = self.preview()
+        self.assertNotIn(line, quality_section(self.req("GET")[2]))  # a preview alone admits nothing
+        self.assertEqual(self.confirm(page)[0], 200)
+        after = quality_section(self.req("GET")[2])
+        self.assertIn(line, after)
+        state = re.compile(r'data-state="[a-z]+"')
+        self.assertEqual(state.findall(after), state.findall(before))  # admission adds text, never a state
+        for word in ("omplete", "Ready", "Covered"):
+            self.assertNotIn(word, after)
+
+    def test_quality_line_survives_a_full_ac_coverage_list(self):
+        line = "No test evidence for the admitted work yet: nothing has been built."
+        report = {"approved": 9, "covered": 3, "uncovered": [f"AC-{i}" for i in range(6)]}
+        details = guided_app.details_from_ac_coverage(report)
+        guided_app.merge_details(details, guided_app.admitted_lines([("WU-1", "t")]), first=guided_app.SESSION_FIRST)
+        self.assertEqual(details["quality"][0], line)
+        self.assertEqual(details["quality"][1], "Covered 3 of 9 approved acceptance criteria")
+        self.assertEqual(len(details["quality"]), guided_app.MAX_DETAIL_ITEMS)
+        page = guided_app.build_page(None, None, None, session_details=guided_app.admitted_lines([("WU-1", "t")]))
+        self.assertIn(line, quality_section(page))
+
     def test_preview_line_follows_preview_evidence_lines(self):
         details = {"preview": ["Revision: " + "a" * 40, "Local disposable preview, not deployable"]}
         guided_app.merge_details(details, guided_app.admitted_lines([("WU-1", "t")]), first=("mission-control",))
@@ -295,6 +327,7 @@ class BuildScreenAfterAdmissionTests(Harness):
         self.brief_path.write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual(self.confirm(page)[0], 422)
         self.assertNotIn("Admitted:", self.req("GET")[2])
+        self.assertNotIn("No test evidence for the admitted work", self.req("GET")[2])
         status, _, _ = self.req("POST", "/approve/confirm", self.form({"ticket": "forged"}))
         self.assertEqual(status, 422)
         self.assertNotIn("Admitted:", self.req("GET")[2])

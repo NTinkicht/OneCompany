@@ -174,6 +174,33 @@ class NextWorkStopVectors(unittest.TestCase):
         self.assertEqual(payload["active_implementation_streams"], 0)
         self.assertEqual(ids(payload["candidates"]), ["WU-B"])
 
+    def test_durable_merge_of_predecessor_selects_the_next_work_unit(self):
+        """The '-> next' step: the dependent unit starts only after its predecessor durably merged."""
+        queue = [wu("WU-A", ["a/**"]), wu("WU-B", ["b/**"], dependencies=["WU-A"])]
+
+        code, payload, _, _ = self.run_next_work(queue, leases=[{"work_unit": "WU-A", "role": "implementation"}])
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["status"], "NO_CONFLICT_FREE_READY_WORK")
+        self.assertEqual(payload["candidates"], [])
+        blocked = {item["id"]: item for item in payload["blocked"]}
+        self.assertEqual(blocked["WU-B"]["reasons"], ["dependency_not_ready"])
+        self.assertEqual(blocked["WU-B"]["unsatisfied"], ["WU-A"])
+
+        code, payload, _, _ = self.run_next_work(queue, merged=["WU-A"])
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["status"], "READY")
+        self.assertEqual(ids(payload["candidates"]), ["WU-B"])
+        self.assertEqual(payload["durably_merged"], ["WU-A"])
+
+    def test_predecessor_without_merge_evidence_keeps_dependent_blocked(self):
+        """Without durable merge evidence the predecessor is selected again, never its dependent."""
+        queue = [wu("WU-A", ["a/**"]), wu("WU-B", ["b/**"], dependencies=["WU-A"])]
+        code, payload, _, _ = self.run_next_work(queue)
+        self.assertEqual(payload["status"], "READY")
+        self.assertEqual(ids(payload["candidates"]), ["WU-A"])
+        blocked = {item["id"]: item for item in payload["blocked"]}
+        self.assertEqual(blocked["WU-B"]["unsatisfied"], ["WU-A"])
+
 
 if __name__ == "__main__":
     unittest.main()

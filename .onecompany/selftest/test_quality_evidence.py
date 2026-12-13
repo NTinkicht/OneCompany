@@ -136,6 +136,42 @@ class QualityEvidenceTests(unittest.TestCase):
         self.assertTrue(details["worker_process_isolated"])
         run.assert_called_once()
 
+    def _mutant_root(self, tmp: str, test_body: str) -> Path:
+        root = Path(tmp)
+        (root / "scripts").mkdir()
+        (root / "scripts" / "target_mod.py").write_text("def f():\n    return 1\n")
+        selftest = root / ".onecompany" / "selftest"
+        selftest.mkdir(parents=True)
+        (selftest / "test_target.py").write_text(test_body)
+        (selftest / "test_unrelated.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.fail('unrelated')\n")
+        return root
+
+    def test_timed_out_mutant_run_is_never_counted_as_killed(self):
+        body = "import time, unittest  # target_mod\nclass T(unittest.TestCase):\n    def test_slow(self):\n        time.sleep(5)\n        self.fail('late')\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._mutant_root(tmp, body)
+            killed, results = quality_evidence._tests_kill_mutant(root, "target_mod", timeout=1)
+            self.assertFalse(killed)
+            self.assertEqual([r.get("timeout") for r in results], [True])
+            # Positive control: the same failing module without the timeout is a real kill.
+            killed, results = quality_evidence._tests_kill_mutant(root, "target_mod", timeout=60)
+            self.assertTrue(killed)
+            self.assertNotIn("timeout", results[0])
+
+    def test_mutant_runs_only_test_modules_that_name_the_mutated_module(self):
+        body = "import unittest  # target_mod\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._mutant_root(tmp, body)
+            self.assertEqual(
+                quality_evidence._relevant_test_modules(root, "target_mod"),
+                [(root / ".onecompany" / "selftest", "test_target.py")],
+            )
+            # The always-failing unrelated module is not run, so it cannot fake a kill.
+            killed, results = quality_evidence._tests_kill_mutant(root, "target_mod")
+            self.assertFalse(killed)
+            self.assertEqual(len(results), 1)
+            self.assertEqual(quality_evidence._relevant_test_modules(root, "target"), [])
+
     def test_family_statuses_come_from_real_command_exit_codes(self):
         def fake_run(command, cwd, timeout=180):
             failed = "hardening-audit" in command

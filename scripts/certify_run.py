@@ -138,6 +138,19 @@ def head_revision() -> str:
     return value
 
 
+def verified_revision(requested: str | None) -> str:
+    """The revision actually exercised: this checkout's HEAD, which must equal any requested revision, with a
+    clean tracked tree, so the manifest can never label code that was not the code executed."""
+    head = head_revision()
+    if requested is not None and requested != head:
+        raise ValueError(f"revision {requested} is not this checkout's HEAD {head}; check out that revision first")
+    dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"],
+                           capture_output=True, text=True)
+    if dirty.returncode or dirty.stdout.strip():
+        raise ValueError("working tree has uncommitted changes; certify only a clean checkout")
+    return head
+
+
 def build_manifest(revision: str, certifier: str, authors: list[str], cli: Path = CLI) -> dict:
     return {"revision": revision, "certifier": certifier, "authors": authors,
             "scenarios": [run_scenario(s, revision, cli) for s in SCENARIO_AC]}
@@ -147,15 +160,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run create-fresh and adopt-existing for real and emit evidence.")
     parser.add_argument("--certifier", required=True)
     parser.add_argument("--author", action="append", required=True, help="repeat for each material author")
-    parser.add_argument("--revision", help="40-hex revision (default: this checkout's HEAD)")
+    parser.add_argument("--revision", help="40-hex revision; must equal this clean checkout's HEAD (default: HEAD)")
     parser.add_argument("--out", help="write the manifest here (exclusive create); default stdout")
     args = parser.parse_args(argv)
     try:
         if not APP.is_file():
             raise ValueError("source checkout required (examples/vertical-slice/app.py missing)")
-        revision = args.revision or head_revision()
-        if not HEX40.fullmatch(revision):
+        if args.revision is not None and not HEX40.fullmatch(args.revision):
             raise ValueError("revision must be 40 lowercase hex characters")
+        revision = verified_revision(args.revision)
         manifest = build_manifest(revision, args.certifier, args.author)
         text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
         if args.out:

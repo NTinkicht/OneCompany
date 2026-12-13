@@ -62,6 +62,20 @@ class CertifyRunTests(unittest.TestCase):
         self.assertEqual(run("--certifier", "x", "--author", "y", "--revision", "zz").returncode, 2)
         self.assertEqual(run("--author", "y").returncode, 2)
 
+    def test_revision_must_be_the_clean_head_actually_executed(self):
+        head = cr.head_revision()
+        with self.assertRaises(ValueError):
+            cr.verified_revision("0" * 40)  # well-formed but not the code being run
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "certify_run.py"), "--certifier", "x",
+                               "--author", "y", "--revision", "0" * 40], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("is not this checkout's HEAD", done.stderr)
+        dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True).stdout.strip()
+        if not dirty:  # positive control: HEAD of a clean tree is accepted
+            self.assertEqual(cr.verified_revision(head), head)
+            self.assertEqual(cr.verified_revision(None), head)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,7 +61,10 @@ def build_digest(app_path: Path = APP_PATH) -> str:
 
 
 def _git(workspace: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(workspace), *args], capture_output=True, text=True, timeout=30)
+    # --no-optional-locks: `git status` must not refresh (rewrite) the bound
+    # workspace's .git/index; binding evidence is read-only (OC-P0-14).
+    return subprocess.run(["git", "--no-optional-locks", "-C", str(workspace), *args],
+                          capture_output=True, text=True, timeout=30)
 
 
 def resolve_app(workspace: Path, head_sha: str, base_sha: str) -> Path:

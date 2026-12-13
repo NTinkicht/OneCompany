@@ -641,6 +641,28 @@ def run_brief(fields: dict[str, str], save_to: Path) -> None:
         raise ValueError(_one_line(first[0]))
 
 
+def run_onboard(target: str) -> dict:
+    """The existing read-only `onboard --json` (never --apply) for the served --target; the page accepts only what
+    statuses_from_onboard accepts. Exit 2 is the CLI's "assessed, with blockers" result and still a report."""
+    try:
+        done = subprocess.run([sys.executable, str(ROOT / "onecompany.py"), "onboard", "--target=" + target, "--json"],
+                              cwd=str(ROOT), capture_output=True, text=True, timeout=60, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValueError("onboard command timed out") from None
+    if done.returncode not in (0, 2) or not done.stdout.strip():
+        raise ValueError(_one_line(((done.stderr or "").strip().splitlines() or ["onboard refused"])[0]))
+    report = json.loads(done.stdout, object_pairs_hook=_reject_duplicate_keys)
+    statuses_from_onboard(report)
+    details_from_onboard(report)
+    return report
+
+
+def discovery_form(csrf: str, target: str) -> str:
+    return ('<form method="post" action="/discovery">'
+            f'<p>Run the read-only discovery of <code>{html.escape(target)}</code>. It changes nothing.</p>'
+            f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Run discovery</button></form>')
+
+
 def run_brief_status(brief_file: Path) -> dict:
     """Re-derive status with the existing `brief-status` command; the page accepts only what statuses_from_brief_status accepts."""
     try:
@@ -801,16 +823,27 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                 mission_truth: str | None = None, rtl: bool = False, ac_coverage: str | None = None,
                 team: str | None = None, brief_status: str | None = None,
                 preview_evidence: str | None = None, onboard: str | None = None,
-                interactive: bool = False) -> http.server.HTTPServer:
+                interactive: bool = False, target: str | None = None) -> http.server.HTTPServer:
     """Loopback server: GET / and /healthz; read-only unless interactive (then also POST /team and POST /brief, CSRF-protected)."""
     bind = loopback_host(host)
     if interactive and (status or team or brief_status):
         raise ValueError("serve: --interactive owns the Team and Brief inputs; it cannot be combined with --status, --team or --brief-status")
+    if target is not None:
+        if not interactive:
+            raise ValueError("serve: --target requires --interactive")
+        if onboard:
+            raise ValueError("serve: --interactive --target owns the Discovery input; it cannot be combined with --onboard")
+        if len(target) > 300 or any(not c.isprintable() for c in target) or not Path(target).is_dir():
+            raise ValueError("serve: --target must be an existing directory")
+        # Resolve once, here: run_onboard runs with cwd=ROOT, so a relative --target would otherwise be re-read against
+        # the OneCompany checkout and discovery would silently assess a different directory than the one validated.
+        target = str(Path(target).resolve())
     csrf = secrets.token_urlsafe(32)
     session = tempfile.TemporaryDirectory(prefix="guided-app-") if interactive else None
     team_file = str(Path(session.name) / "team.json") if session else team
     brief_file = Path(session.name) / "brief.json" if session else None
     brief_status_file = Path(session.name) / "brief-status.json" if session else None
+    onboard_file = Path(session.name) / "onboard.json" if session and target is not None else None
     brief_lock = threading.Lock()
     brief_inputs = {"target": "", "repository": ""}  # what the saved brief was assessed against
     diff_lines: list[str] = []  # bounded brief-diff lines of the last accepted revision
@@ -843,7 +876,10 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                                   f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Propose team</button></form>'
                                   '<p>This only proposes. Nothing is approved or qualified.</p>'),
                                  "brief": brief_form(csrf) + (revise_form(csrf, current_answers(brief_file), diff_lines) + approve_form(csrf) if brief_status_file.exists() else "")} if interactive else None
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, onboard, forms, admitted_lines(admitted) if interactive else None), "text/html; charset=utf-8")
+                if onboard_file is not None:
+                    forms["discovery"] = discovery_form(csrf, target)
+                shown_onboard = str(onboard_file) if onboard_file is not None and onboard_file.exists() else onboard
+                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, shown_onboard, forms, admitted_lines(admitted) if interactive else None), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -853,7 +889,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             self._send(405, "method not allowed\n", allow=True)
 
         def do_POST(self) -> None:  # noqa: N802
-            if not interactive or self.path not in ("/team", "/brief", "/brief/revise", "/approve/preview", "/approve/confirm"):
+            if not interactive or self.path not in ("/team", "/brief", "/brief/revise", "/approve/preview", "/approve/confirm", "/discovery"):
                 return self._refuse()
             is_revise = self.path == "/brief/revise"
             is_brief = self.path in ("/brief", "/brief/revise")
@@ -871,6 +907,8 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                 return self._send(413, "payload too large\n")
             if is_approve:
                 return self._approve(int(length))
+            if self.path == "/discovery":
+                return self._discovery(int(length))
             try:
                 if is_brief:
                     fields = parse_brief_form(self.rfile.read(int(length)))
@@ -937,6 +975,30 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                     return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
                 pending.clear()  # a preview ticket for the old draft can no longer be confirmed
                 diff_lines[:] = lines
+            self._see_other()
+
+        def _discovery(self, length: int) -> None:
+            """POST /discovery: only a csrf field; runs the read-only onboard for the served --target (never a form value)."""
+            try:
+                fields = parse_form(self.rfile.read(length), ("csrf",), ("csrf",))
+            except ValueError:
+                return self._send(400, "bad request\n")
+            if not secrets.compare_digest(fields["csrf"].encode("utf-8"), csrf.encode("utf-8")):
+                return self._send(403, "forbidden\n")
+            if onboard_file is None:
+                return self._send(422, "REFUSED: start the app with --target to run discovery\n")
+            try:
+                report = run_onboard(target)
+                fd, tmp_name = tempfile.mkstemp(prefix=".onboard-", suffix=".new", dir=str(onboard_file.parent))
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                        json.dump(report, handle)
+                    os.replace(tmp_name, onboard_file)
+                except BaseException:
+                    Path(tmp_name).unlink(missing_ok=True)
+                    raise
+            except (ValueError, OSError) as exc:
+                return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
             self._see_other()
 
         def _approve(self, length: int) -> None:
@@ -1036,10 +1098,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="loopback address for --serve (default 127.0.0.1)")
     parser.add_argument("--interactive", action="store_true", help="with --serve: also accept the CSRF-protected Team and Brief forms (POST /team, POST /brief)")
     parser.add_argument("--port", type=int, default=8765, help="port for --serve (default 8765)")
+    parser.add_argument("--target", help="with --serve --interactive: the project directory POST /discovery assesses read-only")
     args = parser.parse_args(argv)
     try:
         if args.interactive and not args.serve:
             raise ValueError("--interactive requires --serve")
+        if args.target is not None and not args.interactive:
+            raise ValueError("--target requires --serve --interactive")
         if args.serve:
             if args.out:
                 raise ValueError("--serve is read-only and cannot be combined with --out")
@@ -1047,7 +1112,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("serve: port out of range")
             if args.status and (args.journey or args.mission_truth or args.ac_coverage or args.team or args.brief_status or args.preview_evidence or args.onboard):
                 raise ValueError("use either --status or --journey/--mission-truth, not both")
-            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard, interactive=args.interactive)
+            server = make_server(args.host, args.port, args.status, args.journey, args.mission_truth, args.rtl, args.ac_coverage, args.team, args.brief_status, args.preview_evidence, args.onboard, interactive=args.interactive, target=args.target)
             print(f"guided-app: serving {'interactive (Team and Brief forms)' if args.interactive else 'read-only'} on http://{args.host}:{server.server_address[1]}/ (Ctrl+C to stop)", file=sys.stderr)
             try:
                 server.serve_forever()

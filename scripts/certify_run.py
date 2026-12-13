@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "onecompany.py"
 APP = ROOT / "examples" / "vertical-slice" / "app.py"
 HEX40 = re.compile(r"[0-9a-f]{40}")
+EVIDENCE_TEXT_LIMIT = 4000
 WU, RK = "WU-CERT-001", "run/cert-1"
 ANSWERS = ("--audience", "Families", "--problem", "Keep track of small tasks",
            "--outcome", "See a local checklist", "--first-feature", "Add and finish a checklist item")
@@ -59,6 +60,7 @@ class Run:
         self.cli = cli
         self.steps: list[dict] = []
         self.latencies: list[float] = []
+        self.raw: list[dict] = []
 
     def call(self, name: str, expected: int, *args: str, check=None):
         start = time.perf_counter()
@@ -71,21 +73,32 @@ class Run:
             except (ValueError, KeyError, TypeError, IndexError, OSError):
                 fact = False
         self.steps.append({"step": name, "expected_exit": expected, "exit": done.returncode, "fact": fact})
+        # Retained for the evidence artifact only (not part of the pass/fail steps): bounded raw output and timing.
+        self.raw.append({"step": name, "args": list(args), "latency_ms": round(self.latencies[-1], 3),
+                         "stdout_sha256": hashlib.sha256(done.stdout.encode()).hexdigest(),
+                         "stderr_sha256": hashlib.sha256(done.stderr.encode()).hexdigest(),
+                         "stdout": done.stdout[:EVIDENCE_TEXT_LIMIT], "stderr": done.stderr[:EVIDENCE_TEXT_LIMIT]})
         return done
 
     def note(self, name: str, ok: bool, fact) -> None:
         self.steps.append({"step": name, "expected_exit": 0, "exit": 0 if ok else 1, "fact": fact})
 
-    def entry(self, scenario: str, revision: str) -> dict:
+    def entry(self, scenario: str, revision: str, evidence_dir: Path | None = None) -> dict:
         bad = sum(1 for s in self.steps if s["exit"] != s["expected_exit"] or s["fact"] is False)
-        evidence = json.dumps(self.steps, sort_keys=True, separators=(",", ":")).encode()
+        artifact = json.dumps({"scenario": scenario, "revision": revision, "steps": self.steps,
+                               "raw": self.raw, "latencies_ms": [round(x, 3) for x in self.latencies]},
+                              sort_keys=True, indent=2).encode() + b"\n"
+        if evidence_dir is not None:
+            # Persisted outside the throwaway workspace; evidence_sha256 is the hash of exactly this file.
+            with open(evidence_dir / f"{scenario}.evidence.json", "xb") as fh:
+                fh.write(artifact)
         return {"id": scenario, "result": "pass" if bad == 0 else "fail",
-                "evidence_sha256": hashlib.sha256(evidence).hexdigest(), "revision": revision,
+                "evidence_sha256": hashlib.sha256(artifact).hexdigest(), "revision": revision,
                 "error_rate": round(bad / len(self.steps), 6), "p95_ms": p95(self.latencies),
                 "ac_ids": SCENARIO_AC[scenario]}
 
 
-def run_scenario(scenario: str, revision: str, cli: Path = CLI) -> dict:
+def run_scenario(scenario: str, revision: str, cli: Path = CLI, evidence_dir: Path | None = None) -> dict:
     """Run one scenario in a throwaway repository; the repository is always removed."""
     with tempfile.TemporaryDirectory(prefix="oc-cert-") as tmp:
         ws, brief, out = Path(tmp) / "proj", Path(tmp) / "brief.json", Path(tmp) / "runtime.json"
@@ -143,7 +156,7 @@ def run_scenario(scenario: str, revision: str, cli: Path = CLI) -> dict:
                                   and b["manifest"]["crud_round_trip"]["ok"] is True
                                   and b["manifest"]["cleanup"]["ok"] is True)(json.loads(d.stdout)))
         run.note("existing-and-app-files-preserved", _digest(ws, kept) == before, sorted(kept))
-        return run.entry(scenario, revision)
+        return run.entry(scenario, revision, evidence_dir)
 
 
 def head_revision() -> str:
@@ -167,9 +180,10 @@ def verified_revision(requested: str | None) -> str:
     return head
 
 
-def build_manifest(revision: str, certifier: str, authors: list[str], cli: Path = CLI) -> dict:
+def build_manifest(revision: str, certifier: str, authors: list[str], cli: Path = CLI,
+                   evidence_dir: Path | None = None) -> dict:
     return {"revision": revision, "certifier": certifier, "authors": authors,
-            "scenarios": [run_scenario(s, revision, cli) for s in SCENARIO_AC]}
+            "scenarios": [run_scenario(s, revision, cli, evidence_dir) for s in SCENARIO_AC]}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -177,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--certifier", required=True)
     parser.add_argument("--author", action="append", required=True, help="repeat for each material author")
     parser.add_argument("--revision", help="40-hex revision; must equal this clean checkout's HEAD (default: HEAD)")
+    parser.add_argument("--evidence-dir", help="persist each scenario's evidence artifact here (must exist); "
+                        "evidence_sha256 is the sha256 of <dir>/<scenario>.evidence.json")
     parser.add_argument("--out", help="write the manifest here (exclusive create); default stdout")
     args = parser.parse_args(argv)
     try:
@@ -185,7 +201,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.revision is not None and not HEX40.fullmatch(args.revision):
             raise ValueError("revision must be 40 lowercase hex characters")
         revision = verified_revision(args.revision)
-        manifest = build_manifest(revision, args.certifier, args.author)
+        evidence_dir = Path(args.evidence_dir) if args.evidence_dir else None
+        if evidence_dir is not None and not evidence_dir.is_dir():
+            raise ValueError("--evidence-dir must be an existing directory")
+        manifest = build_manifest(revision, args.certifier, args.author, evidence_dir=evidence_dir)
         text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
         if args.out:
             with open(args.out, "x", encoding="utf-8") as fh:

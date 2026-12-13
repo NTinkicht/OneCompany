@@ -87,6 +87,18 @@ class CertifyRunTests(unittest.TestCase):
             self.assertEqual(entry["result"], "fail", mode)
             self.assertEqual(entry["error_rate"], round(1 / 7, 6), mode)
 
+    def test_evidence_artifact_is_persisted_and_hashed(self):
+        import hashlib, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = cr.run_scenario("create-fresh", REV, evidence_dir=Path(tmp))
+            artifact = Path(tmp) / "create-fresh.evidence.json"
+            self.assertTrue(artifact.is_file())
+            self.assertEqual(hashlib.sha256(artifact.read_bytes()).hexdigest(), entry["evidence_sha256"])
+            data = json.loads(artifact.read_text())
+            self.assertTrue(data["raw"] and all("stdout_sha256" in r for r in data["raw"]))
+            with self.assertRaises(FileExistsError):  # exclusive create: never overwrite retained evidence
+                cr.run_scenario("create-fresh", REV, evidence_dir=Path(tmp))
+
     def test_p95_and_cli_refusals(self):
         self.assertEqual(cr.p95([]), 0)
         self.assertEqual(cr.p95([1.2] * 19 + [900.0]), 2)

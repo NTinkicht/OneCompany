@@ -99,6 +99,16 @@ The Mission Control screen of that session also shows "Admitted this session: N 
 lease; nothing has started." These two lines come first in its reason list so the five-line bound cannot cut them off; they add
 text only and never change the Mission Control state.
 
+Discovery from the browser: start the server with `--serve --interactive --target <project directory>` and the Discovery screen
+offers a "Run discovery" button that posts `POST /discovery`. The server runs the existing read-only
+`python onecompany.py onboard --target=<that directory> --json` (never `--apply`; argument list, no shell, 60 s limit) on the
+directory given at start-up only; the form carries nothing but the `csrf` field, so a request can never choose another target.
+Welcome and Discovery then show the same path and safety blockers as `--onboard` would. The report is kept only in the session's
+private temporary directory and nothing is written to the project. The same CSRF, loopback `Host`/`Origin`, content type and
+1024-byte size refusals apply; a report that is not proposed-only or otherwise unexpected, or an onboard refusal, is refused and
+the screens keep their previous state. Without `--target` the route answers 422; without `--interactive` it answers 405.
+`--target` requires `--serve --interactive` and cannot be combined with `--onboard`.
+
 The Preview screen of that session also shows "No preview of the admitted work yet: nothing has been built." after any
 preview-evidence lines (which describe a different, already-built revision); it adds text only and never changes the Preview state.
 
@@ -126,7 +136,7 @@ Example, with the saved files `onboard.json` and `team.json`:
 - `--serve` binds only to a literal loopback address (`127.0.0.1` or `::1`), sends no-store and CSP
   headers, and re-reads the input files on every request.
 - `--serve` cannot be combined with `--out`.
-- Only `--serve --interactive` accepts a write (`POST /team`, `POST /brief`, and the two-step `POST /approve/preview` and `POST /approve/confirm`); see Interactive mode above.
+- Only `--serve --interactive` accepts a write (`POST /team`, `POST /brief`, the two-step `POST /approve/preview` and `POST /approve/confirm`, and `POST /discovery` with `--target`); see Interactive mode above.
 
 ## Related
 

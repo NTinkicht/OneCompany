@@ -197,6 +197,40 @@ class JourneyRefreshTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "owns the journey input"):
             guided_app.make_server("127.0.0.1", 0, journey="x.json", interactive=True, target=str(self.target))
 
+    def test_saving_a_brief_drops_a_journey_assessed_without_it(self):
+        self.assertEqual(self._journey()[0], 303)
+        self.assertIn("Answer still needed", self._screens()[3])  # the journey ran before any brief existed
+        self._save_brief()
+        brief_state, page = self._screens()[1], self._screens()[3]
+        self.assertEqual(brief_state, "ready")
+        self.assertNotIn("Answer still needed", page)  # the stale journey reasons are gone with the saved complete brief
+
+    def test_revising_the_brief_drops_a_journey_assessed_against_the_old_draft(self):
+        self._save_brief()
+        self.assertEqual(self._journey()[0], 303)
+        self.assertEqual(self._screens()[2], "ready")
+        revised = {"audience": "Families", "problem": "Keep track of small chores", "outcome": "See a local checklist",
+                   "first_feature": "Add and finish a checklist item", "csrf": self.token}
+        self.assertEqual(self._req("POST", "/brief/revise", urllib.parse.urlencode(revised).encode())[0], 303)
+        self.assertNotEqual(self._screens()[2], "ready")  # Build no longer rests on a journey of the old draft
+        self.assertEqual(self._journey()[0], 303)
+        self.assertEqual(self._screens()[2], "ready")  # positive control: a refreshed journey of the new draft restores it
+
+    def test_brief_status_replaces_the_journey_brief_reasons(self):
+        tmp = Path(tempfile.mkdtemp(dir=self.target.parent))
+        journey = tmp / "journey.json"
+        journey.write_text(json.dumps(self._cli()), encoding="utf-8")
+        self.assertIn("Answer still needed", guided_app.build_page(None, str(journey), None))  # control: the journey alone
+        brief = tmp / "brief.json"
+        guided_app.run_brief({"audience": "Families", "problem": "Keep track of small tasks", "outcome": "See a local checklist",
+                              "first_feature": "Add and finish a checklist item", "target": str(self.target),
+                              "repository": "acme/proj"}, brief)
+        status = tmp / "brief-status.json"
+        status.write_text(json.dumps(guided_app.run_brief_status(brief)), encoding="utf-8")
+        page = guided_app.build_page(None, str(journey), None, brief_status=str(status))
+        self.assertEqual(state(page, "brief"), "ready")
+        self.assertNotIn("Answer still needed", page)
+
 
 if __name__ == "__main__":
     unittest.main()

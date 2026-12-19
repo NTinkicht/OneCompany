@@ -337,6 +337,7 @@ def collect_statuses(status: str | None, journey: str | None, mission_truth: str
         summary = read_json_file(Path(brief_status), "brief-status")
         statuses = {**statuses, **statuses_from_brief_status(summary)}
         if details is not None:
+            details.pop("brief", None)  # the saved brief's assessment replaces older Brief reasons (e.g. a journey's), as its status does
             details.update(details_from_brief_status(summary))
     if preview_evidence:
         evidence = read_json_file(Path(preview_evidence), "preview-evidence")
@@ -874,6 +875,13 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
     onboard_file = Path(session.name) / "onboard.json" if session and target is not None else None
     journey_file = Path(session.name) / "journey.json" if session and target is not None else None
     brief_lock = threading.Lock()
+
+    def drop_journey() -> None:
+        """Called under brief_lock when a brief is saved or revised: a cached journey assessed an older brief, so it no longer applies."""
+        if journey_file is not None:
+            journey_file.unlink(missing_ok=True)
+        if latest_assessment[0] == "journey":
+            latest_assessment[0] = ""  # the cached Discovery report (brief-independent) is shown again, if any
     brief_inputs = {"target": "", "repository": ""}  # what the saved brief was assessed against
     diff_lines: list[str] = []  # bounded brief-diff lines of the last accepted revision
     revisions = [0]
@@ -966,6 +974,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                             raise
                         brief_status_file.write_text(json.dumps(status_data), encoding="utf-8")
                         brief_inputs.update(target=fields.get("target", "").strip(), repository=fields.get("repository", "").strip())
+                        drop_journey()
                 except (ValueError, OSError) as exc:
                     return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
                 return self._see_other()
@@ -1009,7 +1018,19 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                     return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
                 pending.clear()  # a preview ticket for the old draft can no longer be confirmed
                 diff_lines[:] = lines
+                drop_journey()
             self._see_other()
+
+        def _persist(self, report: dict, out_file: Path, is_journey: bool) -> None:
+            fd, tmp_name = tempfile.mkstemp(prefix=".journey-" if is_journey else ".onboard-", suffix=".new", dir=str(out_file.parent))
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(report, handle)
+                os.replace(tmp_name, out_file)
+            except BaseException:
+                Path(tmp_name).unlink(missing_ok=True)
+                raise
+            latest_assessment[0] = "journey" if is_journey else "discovery"
 
         def _discovery(self, length: int) -> None:
             """POST /discovery or /journey: only a csrf field; runs the read-only onboard or journey for the served --target (never a form value)."""
@@ -1033,17 +1054,9 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                         if saved and not (Path(brief_target).is_absolute() and str(Path(brief_target).resolve()) == target):
                             raise ValueError("the saved brief was not assessed against the served target")
                         report = run_journey(target, brief_file if saved else None, brief_inputs["repository"] if saved else "")
+                        self._persist(report, out_file, True)  # under the lock: a brief saved meanwhile drops it afterwards
                 else:
-                    report = run_onboard(target)
-                fd, tmp_name = tempfile.mkstemp(prefix=".journey-" if is_journey else ".onboard-", suffix=".new", dir=str(out_file.parent))
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                        json.dump(report, handle)
-                    os.replace(tmp_name, out_file)
-                except BaseException:
-                    Path(tmp_name).unlink(missing_ok=True)
-                    raise
-                latest_assessment[0] = "journey" if is_journey else "discovery"
+                    self._persist(run_onboard(target), out_file, False)
             except (ValueError, OSError) as exc:
                 return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
             self._see_other()

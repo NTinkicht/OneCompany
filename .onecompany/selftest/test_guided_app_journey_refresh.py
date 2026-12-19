@@ -111,6 +111,26 @@ class JourneyRefreshTests(unittest.TestCase):
         self.assertEqual(self._cli(brief, "acme/proj")["stage"], "PROPOSAL_READY_NOT_APPROVED")
         self.assertEqual(self._screens()[2], "ready")
 
+    def test_journey_after_discovery_supersedes_the_cached_discovery_report(self):
+        self.assertEqual(self._req("POST", "/discovery", f"csrf={self.token}".encode())[0], 303)
+        self._save_brief()
+        seen = []
+        real_run = guided_app.subprocess.run
+
+        def spy(argv, *a, **kw):
+            if "journey" in argv:
+                seen.append(list(argv))
+            return real_run(argv, *a, **kw)
+
+        with mock.patch.object(guided_app.subprocess, "run", spy):
+            self.assertEqual(self._journey()[0], 303)
+        brief = Path(seen[0][seen[0].index("--brief") + 1])
+        expected = guided_app.statuses_from_journey(self._cli(brief, "acme/proj"))
+        self.assertEqual(self._screens()[0], expected["discovery"])  # the journey's assessment, not the stale Discovery report
+        self.assertEqual(self._req("POST", "/discovery", f"csrf={self.token}".encode())[0], 303)
+        onboard = guided_app.statuses_from_onboard(guided_app.run_onboard(str(self.target.resolve())))
+        self.assertEqual(self._screens()[0], onboard["discovery"])  # a newer Discovery run wins again
+
     def test_brief_assessed_against_another_target_is_refused(self):
         other = self.target.parent / "other"
         other.mkdir()

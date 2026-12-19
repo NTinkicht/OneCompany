@@ -877,6 +877,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
     brief_inputs = {"target": "", "repository": ""}  # what the saved brief was assessed against
     diff_lines: list[str] = []  # bounded brief-diff lines of the last accepted revision
     revisions = [0]
+    latest_assessment = [""]  # "discovery" or "journey": which read-only report was accepted last; the newer one wins on the page
     pending: dict[str, dict] = {}  # one-time confirmation tickets, newest only
     admitted: list[tuple[str, str]] = []  # (id, title) confirmed by approve-brief --owner-ack in this session only
     origin: list[str] = []  # filled after bind: the only Host/Origin accepted
@@ -909,6 +910,8 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                     forms["discovery"] = discovery_form(csrf, target)
                     forms["build"] = journey_form(csrf, target)
                 shown_onboard = str(onboard_file) if onboard_file is not None and onboard_file.exists() else onboard
+                if latest_assessment[0] == "journey" and shown_onboard == (str(onboard_file) if onboard_file is not None else None):
+                    shown_onboard = onboard  # a journey accepted after Discovery supersedes the cached Discovery report
                 shown_journey = str(journey_file) if journey_file is not None and journey_file.exists() else journey
                 self._send(200, build_page(status, shown_journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, shown_onboard, forms, admitted_lines(admitted) if interactive else None), "text/html; charset=utf-8")
             elif path == "/healthz":
@@ -1040,6 +1043,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                 except BaseException:
                     Path(tmp_name).unlink(missing_ok=True)
                     raise
+                latest_assessment[0] = "journey" if is_journey else "discovery"
             except (ValueError, OSError) as exc:
                 return self._send(422, f"REFUSED: {_one_line(str(exc))}\n")
             self._see_other()

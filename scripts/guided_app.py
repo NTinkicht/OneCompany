@@ -657,6 +657,32 @@ def run_onboard(target: str) -> dict:
     return report
 
 
+def run_journey(target: str, brief_file: Path | None, repository: str = "") -> dict:
+    """The existing read-only `journey --json` (never --emit-proposal) for the served --target and, when one is saved,
+    the session's brief; the page accepts only what statuses_from_journey and details_from_journey accept."""
+    argv = [sys.executable, str(ROOT / "onecompany.py"), "journey", "--target=" + target, "--json"]
+    if brief_file is not None:
+        argv += ["--brief", str(brief_file)]
+    if repository:
+        argv.append("--repository=" + repository)
+    try:
+        done = subprocess.run(argv, cwd=str(ROOT), capture_output=True, text=True, timeout=60, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValueError("journey command timed out") from None
+    if done.returncode not in (0, 2) or not done.stdout.strip():  # exit 2 with a report is the CLI's "BLOCKED" stage
+        raise ValueError(_one_line(((done.stderr or "").strip().splitlines() or ["journey refused"])[0]))
+    data = json.loads(done.stdout, object_pairs_hook=_reject_duplicate_keys)
+    statuses_from_journey(data)
+    details_from_journey(data)
+    return data
+
+
+def journey_form(csrf: str, target: str) -> str:
+    return ('<form method="post" action="/journey">'
+            f'<p>Refresh the read-only journey of <code>{html.escape(target)}</code> with the saved brief. It changes and approves nothing.</p>'
+            f'<input type="hidden" name="csrf" value="{csrf}"><button type="submit">Refresh journey</button></form>')
+
+
 def discovery_form(csrf: str, target: str) -> str:
     return ('<form method="post" action="/discovery">'
             f'<p>Run the read-only discovery of <code>{html.escape(target)}</code>. It changes nothing.</p>'
@@ -833,6 +859,8 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             raise ValueError("serve: --target requires --interactive")
         if onboard:
             raise ValueError("serve: --interactive --target owns the Discovery input; it cannot be combined with --onboard")
+        if journey:
+            raise ValueError("serve: --interactive --target owns the journey input; it cannot be combined with --journey")
         if len(target) > 300 or any(not c.isprintable() for c in target) or not Path(target).is_dir():
             raise ValueError("serve: --target must be an existing directory")
         # Resolve once, here: run_onboard runs with cwd=ROOT, so a relative --target would otherwise be re-read against
@@ -844,6 +872,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
     brief_file = Path(session.name) / "brief.json" if session else None
     brief_status_file = Path(session.name) / "brief-status.json" if session else None
     onboard_file = Path(session.name) / "onboard.json" if session and target is not None else None
+    journey_file = Path(session.name) / "journey.json" if session and target is not None else None
     brief_lock = threading.Lock()
     brief_inputs = {"target": "", "repository": ""}  # what the saved brief was assessed against
     diff_lines: list[str] = []  # bounded brief-diff lines of the last accepted revision
@@ -878,8 +907,10 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                                  "brief": brief_form(csrf) + (revise_form(csrf, current_answers(brief_file), diff_lines) + approve_form(csrf) if brief_status_file.exists() else "")} if interactive else None
                 if onboard_file is not None:
                     forms["discovery"] = discovery_form(csrf, target)
+                    forms["build"] = journey_form(csrf, target)
                 shown_onboard = str(onboard_file) if onboard_file is not None and onboard_file.exists() else onboard
-                self._send(200, build_page(status, journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, shown_onboard, forms, admitted_lines(admitted) if interactive else None), "text/html; charset=utf-8")
+                shown_journey = str(journey_file) if journey_file is not None and journey_file.exists() else journey
+                self._send(200, build_page(status, shown_journey, mission_truth, rtl, ac_coverage, team_file if not interactive or os.path.exists(team_file) else None, str(brief_status_file) if interactive and brief_status_file.exists() else brief_status, preview_evidence, shown_onboard, forms, admitted_lines(admitted) if interactive else None), "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok\n")
             else:
@@ -889,7 +920,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             self._send(405, "method not allowed\n", allow=True)
 
         def do_POST(self) -> None:  # noqa: N802
-            if not interactive or self.path not in ("/team", "/brief", "/brief/revise", "/approve/preview", "/approve/confirm", "/discovery"):
+            if not interactive or self.path not in ("/team", "/brief", "/brief/revise", "/approve/preview", "/approve/confirm", "/discovery", "/journey"):
                 return self._refuse()
             is_revise = self.path == "/brief/revise"
             is_brief = self.path in ("/brief", "/brief/revise")
@@ -907,7 +938,7 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
                 return self._send(413, "payload too large\n")
             if is_approve:
                 return self._approve(int(length))
-            if self.path == "/discovery":
+            if self.path in ("/discovery", "/journey"):
                 return self._discovery(int(length))
             try:
                 if is_brief:
@@ -978,22 +1009,34 @@ def make_server(host: str, port: int, status: str | None = None, journey: str | 
             self._see_other()
 
         def _discovery(self, length: int) -> None:
-            """POST /discovery: only a csrf field; runs the read-only onboard for the served --target (never a form value)."""
+            """POST /discovery or /journey: only a csrf field; runs the read-only onboard or journey for the served --target (never a form value)."""
             try:
                 fields = parse_form(self.rfile.read(length), ("csrf",), ("csrf",))
             except ValueError:
                 return self._send(400, "bad request\n")
             if not secrets.compare_digest(fields["csrf"].encode("utf-8"), csrf.encode("utf-8")):
                 return self._send(403, "forbidden\n")
-            if onboard_file is None:
-                return self._send(422, "REFUSED: start the app with --target to run discovery\n")
+            is_journey = self.path == "/journey"
+            out_file = journey_file if is_journey else onboard_file
+            if out_file is None:
+                return self._send(422, "REFUSED: start the app with --target to run " + ("the journey" if is_journey else "discovery") + "\n")
             try:
-                report = run_onboard(target)
-                fd, tmp_name = tempfile.mkstemp(prefix=".onboard-", suffix=".new", dir=str(onboard_file.parent))
+                if is_journey:
+                    with brief_lock:  # the brief must not be swapped by a revision while the journey reads it
+                        saved = brief_status_file.exists()
+                        brief_target = brief_inputs["target"]
+                        # Only an absolute brief target can be matched: the brief CLI ran with cwd=ROOT, so a relative one may
+                        # name a different directory than it does here. Anything unmatched is refused, never guessed.
+                        if saved and not (Path(brief_target).is_absolute() and str(Path(brief_target).resolve()) == target):
+                            raise ValueError("the saved brief was not assessed against the served target")
+                        report = run_journey(target, brief_file if saved else None, brief_inputs["repository"] if saved else "")
+                else:
+                    report = run_onboard(target)
+                fd, tmp_name = tempfile.mkstemp(prefix=".journey-" if is_journey else ".onboard-", suffix=".new", dir=str(out_file.parent))
                 try:
                     with os.fdopen(fd, "w", encoding="utf-8") as handle:
                         json.dump(report, handle)
-                    os.replace(tmp_name, onboard_file)
+                    os.replace(tmp_name, out_file)
                 except BaseException:
                     Path(tmp_name).unlink(missing_ok=True)
                     raise

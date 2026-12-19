@@ -29,6 +29,11 @@ A duplicate key, a duplicate scenario id, a wrong type or an unreadable file sto
 All seven must be present, and no others: `create-fresh`, `adopt-existing`, `portfolio-two-app`,
 `failure-ci-red`, `failure-reviewer-outage`, `failure-budget-exhausted`, `failure-stale-head`.
 
+`certify-run` really runs three of them (`create-fresh`, `adopt-existing`, `failure-stale-head`) in disposable
+repositories. In `failure-stale-head`, `runtime-bind` is called with the older base commit as the head of a workspace
+that is already at a newer head; the command must exit 2 with `REFUSED` and write no manifest, and the same bind at
+the true head must then succeed (positive control). The other four stay `MISSING`, so the verdict stays `NO-GO`.
+
 ## Budgets
 
 A scenario fails the error budget above an `error_rate` of 0.01 and the latency budget above a `p95_ms` of 2000.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the create-fresh and adopt-existing certification scenarios (OC-P1-13 slice 2, #798).
+"""Measure the create-fresh, adopt-existing and failure-stale-head certification scenarios (OC-P1-13, #798, #814).
 
 Drives the real ``onecompany.py`` CLI in a fresh disposable git repository: brief -> approve-brief preview ->
 owner-acknowledged admission -> runtime-bind (blocked without evidence, then ready with a real loopback app).
@@ -32,9 +32,10 @@ WU, RK = "WU-CERT-001", "run/cert-1"
 ANSWERS = ("--audience", "Families", "--problem", "Keep track of small tasks",
            "--outcome", "See a local checklist", "--first-feature", "Add and finish a checklist item")
 EXISTING = {"README.md": "# Existing project\n", "tests/test_existing.py": "def test_ok():\n    assert True\n"}
-SCENARIO_AC = {"create-fresh": ["AC-CERT-CREATE"], "adopt-existing": ["AC-CERT-ADOPT"]}
+SCENARIO_AC = {"create-fresh": ["AC-CERT-CREATE"], "adopt-existing": ["AC-CERT-ADOPT"],
+               "failure-stale-head": ["AC-CERT-STALE"]}
 # The guided path each scenario's intake must select on the target as the owner first presents it.
-INTAKE_PATH = {"create-fresh": "create", "adopt-existing": "adopt"}
+INTAKE_PATH = {"create-fresh": "create", "adopt-existing": "adopt", "failure-stale-head": "create"}
 
 
 def _git(ws: Path, *args: str) -> str:
@@ -147,6 +148,13 @@ def run_scenario(scenario: str, revision: str, cli: Path = CLI, evidence_dir: Pa
                  check=lambda d: [(u["id"], u["status"]) for u in queue()] == [(WU, "READY")]
                  and not any(k in queue()[0] for k in ("lease", "lease_id", "run_key", "branch_lease")))
         bind = ["runtime-bind", "--wu", WU, "--run-key", RK, "--workspace", str(ws), "--head", head, "--base", base]
+        if scenario == "failure-stale-head":
+            # Failure scenario: the workspace is at `head`, so binding the older `base` as the head is stale and
+            # must be refused (exit 2, REFUSED, no manifest written). The ready step below, at the true head, is
+            # the positive control that the refusal is about the stale head and not about the fixture.
+            stale, stale_out = [*bind[:-4], "--head", base, "--base", base], Path(tmp) / "stale.json"
+            run.call("stale-head-refused", 2, *stale, "--ci", "success", "--tests", "passed", "--out", str(stale_out),
+                     check=lambda d: "REFUSED" in d.stderr and not stale_out.exists())
         run.call("runtime-blocked-without-evidence", 1, *bind,
                  check=lambda d: json.loads(d.stdout)["projection"]["state"] == "blocked")
         run.call("runtime-ready-with-evidence", 0, *bind, "--ci", "success", "--tests", "passed", "--out", str(out),

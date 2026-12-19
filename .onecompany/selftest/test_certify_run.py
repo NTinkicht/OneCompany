@@ -1,4 +1,4 @@
-"""OC-P1-13 slice 2 (#798): certify-run measures real scenarios and never over-claims."""
+"""OC-P1-13 slices 2-3 (#798, #814): certify-run measures real scenarios and never over-claims."""
 from __future__ import annotations
 
 import json
@@ -22,26 +22,26 @@ class CertifyRunTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest = cr.build_manifest(REV, "independent-reviewer", ["writer-one"])
 
-    def test_both_scenarios_really_pass_with_distinct_evidence(self):
+    def test_all_run_scenarios_really_pass_with_distinct_evidence(self):
         entries = {s["id"]: s for s in self.manifest["scenarios"]}
-        self.assertEqual(sorted(entries), ["adopt-existing", "create-fresh"])
+        self.assertEqual(sorted(entries), ["adopt-existing", "create-fresh", "failure-stale-head"])
         for entry in entries.values():
             self.assertEqual((entry["result"], entry["error_rate"], entry["revision"]), ("pass", 0.0, REV))
             self.assertRegex(entry["evidence_sha256"], r"^[0-9a-f]{64}$")
             self.assertGreater(entry["p95_ms"], 0)
-        self.assertNotEqual(entries["create-fresh"]["evidence_sha256"], entries["adopt-existing"]["evidence_sha256"])
+        self.assertEqual(len({e["evidence_sha256"] for e in entries.values()}), 3)
 
     def test_certify_check_stays_no_go_with_the_unrun_scenarios_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "m.json"
             path.write_text(json.dumps(self.manifest))
             data = cc.load(path)
-            self.assertEqual(len(data["scenarios"]), 2)
+            self.assertEqual(len(data["scenarios"]), 3)
             done = subprocess.run([sys.executable, str(ROOT / "onecompany.py"), "certify-check", str(path)],
                                   capture_output=True, text=True)
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertEqual(done.stdout.count("MISSING"), 5)
-        self.assertNotIn("FAILED", done.stdout)  # positive control: the two real scenarios raise no finding
+        self.assertEqual(done.stdout.count("MISSING"), 4)
+        self.assertNotIn("FAILED", done.stdout)  # positive control: the three real scenarios raise no finding
 
     def test_a_misbehaving_step_fails_the_scenario(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,7 +71,7 @@ class CertifyRunTests(unittest.TestCase):
         # Finding on #799: the existing files must be snapshotted before the first CLI call. A wrapper runs the
         # real CLI, then rewrites (or deletes) README.md right after the intake call only; every other step
         # behaves for real, so only the preservation step (1 of 7) may fail. Positive control: the unwrapped
-        # real run of adopt-existing passes (test_both_scenarios_really_pass_with_distinct_evidence).
+        # real run of adopt-existing passes (test_all_run_scenarios_really_pass_with_distinct_evidence).
         for mode in ("rewrite", "delete"):
             with tempfile.TemporaryDirectory() as tmp:
                 wrapper = Path(tmp) / "onecompany.py"
@@ -86,6 +86,31 @@ class CertifyRunTests(unittest.TestCase):
                 entry = cr.run_scenario("adopt-existing", REV, cli=wrapper)
             self.assertEqual(entry["result"], "fail", mode)
             self.assertEqual(entry["error_rate"], round(1 / 7, 6), mode)
+
+    def test_stale_head_is_refused_and_a_wrongly_accepting_bind_fails_the_scenario(self):
+        entry = next(s for s in self.manifest["scenarios"] if s["id"] == "failure-stale-head")
+        self.assertEqual((entry["result"], entry["error_rate"], entry["ac_ids"]), ("pass", 0.0, ["AC-CERT-STALE"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp)
+            cr.run_scenario("failure-stale-head", REV, evidence_dir=evidence)
+            steps = json.loads((evidence / "failure-stale-head.evidence.json").read_text())["steps"]
+        by = {s["step"]: s for s in steps}
+        self.assertEqual((by["stale-head-refused"]["exit"], by["stale-head-refused"]["fact"]), (2, True))
+        self.assertEqual(by["runtime-ready-with-evidence"]["exit"], 0)  # positive control at the true head
+        # A bind that accepts the stale head (it rewrites the stale --head to the workspace's real head) must fail.
+        with tempfile.TemporaryDirectory() as tmp:
+            wrapper = Path(tmp) / "onecompany.py"
+            wrapper.write_text(
+                "import subprocess, sys\n"
+                "args = sys.argv[1:]\n"
+                "if args[0] == 'runtime-bind' and '--out' in args and args[args.index('--out') + 1].endswith('stale.json'):\n"
+                "    ws = args[args.index('--workspace') + 1]\n"
+                "    real = subprocess.run(['git', '-C', ws, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()\n"
+                "    args[args.index('--head') + 1] = real\n"
+                f"sys.exit(subprocess.run([sys.executable, {str(cr.CLI)!r}, *args]).returncode)\n")
+            bad = cr.run_scenario("failure-stale-head", REV, cli=wrapper)
+        self.assertEqual(bad["result"], "fail")
+        self.assertEqual(bad["error_rate"], round(1 / 8, 6))  # only the stale-head step (of 8) misbehaved
 
     def test_evidence_artifact_is_persisted_and_hashed(self):
         import hashlib, tempfile
